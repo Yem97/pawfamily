@@ -162,3 +162,41 @@ test("official address: production hosts use pawfamilyrehoming.com, local hosts 
   process.env.SITE_URL = "javascript:alert(1)"; assert.equal(publicOrigin(new Request("http://localhost/")), "http://localhost");
   delete process.env.SITE_URL;
 });
+
+test("storage: a fresh Blobs store for every operation, one retry when a token is rejected", async () => {
+  const { blobAdapter } = await import("../netlify/functions/lib/store.mjs");
+  let created = 0, failNext = 0;
+  const data = new Map([["k", { a: 1 }]]);
+  const fakeGetStore = ({ name, consistency }) => {
+    assert.equal(name, "pawfamily"); assert.equal(consistency, "strong");
+    const token = ++created;
+    const guard = () => { if (failNext > 0) { failNext--; throw new Error(`Netlify Blobs has generated an internal error (Failed to decode token: Token expired) [store ${token}]`); } };
+    return {
+      get: async key => { guard(); return data.get(key) ?? null; },
+      setJSON: async (key, v) => { guard(); data.set(key, v); },
+      delete: async key => { guard(); data.delete(key); },
+      list: async ({ prefix }) => { guard(); return { blobs: [...data.keys()].filter(k => k.startsWith(prefix)).map(key => ({ key })) }; },
+    };
+  };
+  const store = blobAdapter("pawfamily", fakeGetStore);
+  assert.deepEqual(await store.getJSON("k"), { a: 1 });
+  assert.deepEqual(await store.getJSON("k"), { a: 1 });
+  assert.equal(created, 2, "each operation must get its own store (and so a current token)");
+  failNext = 1;                                   // the exact production failure: expired token
+  assert.deepEqual(await store.listKeys(""), ["k"]);
+  assert.equal(created, 4, "an expired token is retried once with a new store");
+  failNext = 2;                                   // still failing after the retry: report it, don't loop
+  await assert.rejects(store.getJSON("k"), /Token expired/);
+  const boom = blobAdapter("pawfamily", () => ({ get: async () => { throw new Error("disk on fire"); } }));
+  await assert.rejects(boom.getJSON("k"), /disk on fire/);  // other errors are not retried
+});
+
+test("prices: symbols sit next to the number, letter codes get a space", async () => {
+  const { money } = await import("../netlify/functions/lib/site.mjs");
+  assert.equal(money(1500, "$"), "$1,500");
+  assert.equal(money(1500, "£"), "£1,500");
+  assert.equal(money(1500, "CA$"), "CA$1,500");
+  assert.equal(money(15000, "KSh"), "KSh 15,000");
+  assert.equal(money(1500, "R"), "R 1,500");
+  assert.equal(money(null, "$"), "");
+});

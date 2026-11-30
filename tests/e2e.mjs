@@ -75,6 +75,14 @@ await admin.fill("#settings-facebookUrl", "javascript:alert(1)"); await admin.cl
 await admin.waitForSelector("#err-settings-facebookUrl:not(:empty)"); step("settings reject unsafe links");
 await admin.fill("#settings-facebookUrl", "https://www.facebook.com/share/1CLxMBvaTP/"); await admin.click("#settings button[type=submit]");
 await admin.waitForSelector("#toast.show"); step("settings saved");
+// Currency is a dropdown (no free typing of "Dollar"); "Other…" reveals a short symbol box.
+assert.equal(await admin.$eval("#settings-currency", el => el.tagName), "SELECT");
+assert.equal(await admin.inputValue("#settings-currency"), "£");
+assert.ok(!(await admin.isVisible("#settings-currencyOther")), "custom symbol box hidden by default");
+await admin.selectOption("#settings-currency", "other"); assert.ok(await admin.isVisible("#settings-currencyOther"));
+await admin.fill("#settings-currencyOther", "CHF"); assert.match(await admin.textContent("#hint-settings-currency"), /CHF 1,500/);
+await admin.selectOption("#settings-currency", "£"); assert.ok(!(await admin.isVisible("#settings-currencyOther")));
+step("currency picker: dropdown, live example, Other… for custom symbols");
 
 // 5. Add a pet with a real photo
 const jpeg = await admin.evaluate(() => { const c = document.createElement("canvas"); c.width = 900; c.height = 1100; const g = c.getContext("2d");
@@ -354,6 +362,37 @@ assert.equal(await m.$eval("details.app-more", d => d.open), false, "application
 await m.click('.a-nav a[href="#pets"]'); await m.waitForSelector(".fab"); await m.click(".fab"); await m.waitForSelector("#pet");
 await m.click("[data-close]");
 step("phone dashboard: bottom nav, More page, collapsed details, floating + Add kitten");
+
+// 18. Phone: every page that adds things has a working add button (parents with photo, litters, happy tails)
+await m.goto(BASE + "/admin/#parents"); await m.waitForSelector(".fab[data-edit-parent]");
+assert.equal((await m.textContent(".fab")).trim(), "+ Add parent");
+assert.ok(!(await m.isVisible(".a-head [data-edit-parent]")), "header button replaced by the floating one");
+await m.click(".fab"); await m.waitForSelector("#parent");
+await m.fill("#parent-name", "Willow"); await m.selectOption("#parent-role", "mum");
+await m.setInputFiles("#parentFile", photoPath); await m.waitForSelector("#parentPic img");
+await m.click("button[form=parent]"); await m.waitForSelector('.list b.t:text-is("Willow")');
+await m.screenshot({ path: path.join(SHOTS, "14-phone-parents.png") });
+await m.goto(BASE + "/admin/#litters"); await m.waitForSelector(".fab[data-edit-litter]");
+assert.equal((await m.textContent(".fab")).trim(), "+ Add litter");
+await m.click(".fab"); await m.waitForSelector("#litter");
+await m.selectOption("#litter-mum", { label: "Willow" }); await m.fill("#litter-when", "June 2027");
+await m.click("button[form=litter]"); await m.waitForSelector("text=June 2027");
+await m.screenshot({ path: path.join(SHOTS, "15-phone-litters.png") });
+await m.goto(BASE + "/admin/#stories"); await m.waitForSelector(".fab[data-edit-story]");
+assert.equal((await m.textContent(".fab")).trim(), "+ Add story");
+await m.click(".fab"); await m.waitForSelector("#story"); await m.click("[data-close]");
+for (const v of ["messages", "applications", "settings"]) { await m.goto(BASE + "/admin/#" + v); await m.waitForSelector(`.a-nav a[href="#${v === "settings" ? "more" : v}"][aria-current="page"]`); assert.ok(!(await m.isVisible(".fab")), `no add button on ${v}`); }
+step("phone dashboard: + Add parent (with photo), + Add litter, + Add story all work");
+
+// 19. Switching currency to dollars updates the website
+await m.goto(BASE + "/admin/#settings"); await m.waitForSelector("#settings-currency");
+await m.selectOption("#settings-currency", "$"); await m.click("#settings button[type=submit]"); await m.waitForSelector("#toast.show");
+await page.goto(BASE + "/adopt"); await page.click(".card:has-text('Bluebell')"); await page.waitForSelector(".fee-box");
+assert.match(await page.textContent(".fee-box"), /\$150/); assert.match(await page.textContent(".fee-box"), /Reservation fee \$50/);
+assert.ok(!(await page.textContent(".fee-box")).includes("£"), "no pounds left after switching");
+await m.$eval("#settings-currency", el => el.scrollIntoView({ block: "center" }));
+await m.screenshot({ path: path.join(SHOTS, "16-phone-currency.png") });
+step("currency switched to $: kitten page shows $150 and reservation $50");
 
 await page.goto(BASE + "/"); await page.waitForSelector(".card"); await page.screenshot({ path: path.join(SHOTS, "11-home-full.png"), fullPage: true });
 

@@ -578,7 +578,7 @@ fieldset.radios legend { font-size: 14.5px; font-weight: 600; font-family: var(-
   .a-head { margin-bottom: 14px; }
   .a-head h1 { font-size: 32px; }
   .a-head p { font-size: 13.5px; }
-  .a-head > .btn { display: none; }
+  .has-fab .a-head > .btn { display: none; } /* replaced by the floating button; pages without one keep theirs */
   .stats { gap: 10px; margin-bottom: 16px; }
   .stat { padding: 12px 14px; }
   .stat b { font-size: 34px; }
@@ -592,3 +592,6 @@ fieldset.radios legend { font-size: 14.5px; font-weight: 600; font-family: var(-
   details.app-more > summary { display: none; }
   .a-nav .ico { display: none; }
 }
+
+/* Settings: custom currency box under the currency picker */
+#currencyOtherWrap { margin-top: 14px; }

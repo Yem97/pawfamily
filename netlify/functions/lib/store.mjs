@@ -47,25 +47,34 @@ function fileStore(dir) {
   };
 }
 
-async function blobStore(name) {
-  const { getStore } = await import("@netlify/blobs");
-  const store = getStore({ name, consistency: "strong" });
+// Netlify gives each function invocation a short-lived access token for Blobs. A store object keeps the token it
+// was created with, so reusing one across invocations fails with "Token expired" once a warm server has run for a
+// while. So: a fresh store for every operation (cheap, no network), and one retry if a token is rejected anyway.
+const isTokenError = e => /token|expired|unauthori[sz]ed|\b401\b|\b403\b/i.test(String(e?.message || e));
+export function blobAdapter(name, getStore) {
+  const fresh = () => getStore({ name, consistency: "strong" });
+  const run = async fn => {
+    try { return await fn(fresh()); }
+    catch (e) { if (!isTokenError(e)) throw e; return fn(fresh()); }
+  };
   return {
-    getJSON: key => store.get(key, { type: "json" }),
-    setJSON: (key, value) => store.setJSON(key, value),
-    delete: key => store.delete(key),
-    async listKeys(prefix) {
-      const { blobs } = await store.list({ prefix });
-      return blobs.map(b => b.key).sort();
-    },
+    getJSON: key => run(s => s.get(key, { type: "json" })),
+    setJSON: (key, value) => run(s => s.setJSON(key, value)),
+    delete: key => run(s => s.delete(key)),
+    listKeys: prefix => run(async s => (await s.list({ prefix })).blobs.map(b => b.key).sort()),
     setBinary: (key, bytes, contentType) =>
-      store.set(key, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), { metadata: { contentType } }),
-    async getBinary(key) {
-      const res = await store.getWithMetadata(key, { type: "arrayBuffer" });
+      run(s => s.set(key, bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), { metadata: { contentType } })),
+    getBinary: key => run(async s => {
+      const res = await s.getWithMetadata(key, { type: "arrayBuffer" });
       if (!res) return null;
       return { data: new Uint8Array(res.data), contentType: res.metadata?.contentType || "application/octet-stream" };
-    },
+    }),
   };
+}
+
+async function blobStore(name) {
+  const { getStore } = await import("@netlify/blobs");
+  return blobAdapter(name, getStore);
 }
 
 const cache = new Map();

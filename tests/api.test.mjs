@@ -245,3 +245,18 @@ test("photo thumbnails: stored with the upload, served at /thumb, fall back to f
   await call("DELETE", `/api/admin/images/${up.body.id}`, undefined, { auth: true });
   assert.equal((await call("GET", `/api/images/${up.body.id}/thumb`)).status, 404, "thumbnail deleted with the photo");
 });
+
+test("currency: the owner's choice is saved and used everywhere prices are shown", async () => {
+  if (!cookie) { const l = await call("POST", "/api/auth/login", { email: "owner@example.com", password: "correct horse battery" }); cookie = l.headers.get("set-cookie").split(";")[0]; }
+  const cur = (await call("GET", "/api/admin/settings", undefined, { auth: true })).body.settings;
+  for (const sym of ["$", "KSh", "GH₵", "€"]) {
+    const r = await call("PUT", "/api/admin/settings", { ...cur, currency: sym }, { auth: true });
+    assert.equal(r.status, 200, sym);
+    assert.equal((await call("GET", "/api/public/site")).body.settings.currency, sym);
+  }
+  const bad = await call("PUT", "/api/admin/settings", { ...cur, currency: "Dollar" }, { auth: true });
+  assert.equal(bad.status, 422); assert.match(bad.body.fields.currency, /3 characters/);
+  const empty = await call("PUT", "/api/admin/settings", { ...cur, currency: "" }, { auth: true });
+  assert.equal(empty.status, 422);
+  await call("PUT", "/api/admin/settings", { ...cur, currency: "$" }, { auth: true });
+});

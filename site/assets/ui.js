@@ -29,7 +29,8 @@ export const LABELS = {
 export function money(amount, currency = "£") {
   if (amount === null || amount === undefined || amount === "") return "";
   const n = Number(amount);
-  return currency + (Number.isInteger(n) ? n.toLocaleString("en-GB") : n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  const cur = /[A-Za-z]$/.test(currency) ? currency + " " : currency; // "KSh 15,000", "R 1,500", but "$1,500"
+  return cur + (Number.isInteger(n) ? n.toLocaleString("en-GB") : n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
 }
 export function reservationFeeFor(animal, settings) {
   const fee = animal?.reservationFee ?? settings.defaultReservationFee;

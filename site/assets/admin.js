@@ -52,10 +52,16 @@ const loadParents = async () => (parentsCache = (await A("/api/admin/parents")).
 let counts = { applications: 0, messages: 0, stories: 0, more: 0 };
 let summary = null;
 function shell(view, html) {
+  // A slow load or save that finishes after the owner has moved to another page must not draw over that page.
+  const showing = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "overview";
+  if (view !== showing) return;
   $("#topActions").innerHTML = `<a class="btn light sm" href="/" target="_blank" rel="noopener">View website ↗</a><button class="btn sm" type="button" id="logout">Sign out</button>`;
   const current = id => id === view || (id === "more" && MORE_VIEWS.includes(view));
-  const fab = view === "overview" || view === "pets" ? `<button class="btn fab" type="button" data-new-pet>+ Add kitten</button>` : "";
-  $("#root").innerHTML = `<div class="admin"><nav class="a-nav" aria-label="Dashboard">${NAV.map(([id, l, only]) => `<a href="#${id}" class="${only === "desk" ? "a-desk-only" : only === "phone" ? "a-more-only" : ""}" ${current(id) ? 'aria-current="page"' : ""}>${ICO[id] || ""}<span>${l}</span>${counts[id] ? `<span class="badge" aria-label="${counts[id]} new">${counts[id]}</span>` : ""}</a>`).join("")}</nav>
+  // Phones: one floating "+ Add" button per page that adds things (the header button is hidden there, see .has-fab).
+  const FAB = { overview: ["data-new-pet", "+ Add kitten"], pets: ["data-new-pet", "+ Add kitten"], parents: ['data-edit-parent="new"', "+ Add parent"],
+    litters: ['data-edit-litter="new"', "+ Add litter"], stories: ['data-edit-story="new"', "+ Add story"] }[view];
+  const fab = FAB ? `<button class="btn fab" type="button" ${FAB[0]}>${FAB[1]}</button>` : "";
+  $("#root").innerHTML = `<div class="admin${FAB ? " has-fab" : ""}"><nav class="a-nav" aria-label="Dashboard">${NAV.map(([id, l, only]) => `<a href="#${id}" class="${only === "desk" ? "a-desk-only" : only === "phone" ? "a-more-only" : ""}" ${current(id) ? 'aria-current="page"' : ""}>${ICO[id] || ""}<span>${l}</span>${counts[id] ? `<span class="badge" aria-label="${counts[id]} new">${counts[id]}</span>` : ""}</a>`).join("")}</nav>
     <section id="view" class="view-in">${html}</section></div>${fab}`;
 }
 async function refreshCounts() {
@@ -387,7 +393,7 @@ async function vSettings() {
         <div class="row2">${inp("email", "Public email", { optional: true }, 'type="email" maxlength="200"')}${inp("phone", "Public phone", { optional: true }, 'type="tel" maxlength="30"')}</div>
         <div class="row2">${inp("facebookUrl", "Facebook page link", { optional: true }, 'type="url" maxlength="300"')}${inp("instagramUrl", "Instagram link", { optional: true }, 'type="url" maxlength="300"')}</div></fieldset>
       <fieldset><legend>Fees, payment &amp; delivery</legend>
-        <div class="row2">${inp("currency", "Currency symbol", {}, 'maxlength="3"')}${field(f, "goHomeWeeks", "Kittens go home at (weeks)", `<input <CONTROL type="number" min="8" max="20" step="1" value="${s.goHomeWeeks ?? 13}">`, { hint: "Used to show each kitten's ready date." })}</div>
+        <div class="row2">${currencyField(f, s.currency)}${field(f, "goHomeWeeks", "Kittens go home at (weeks)", `<input <CONTROL type="number" min="8" max="20" step="1" value="${s.goHomeWeeks ?? 13}">`, { hint: "Used to show each kitten's ready date." })}</div>
         <div class="row2">${field(f, "defaultFee", "Default kitten fee", `<input <CONTROL type="number" min="0" step="1" inputmode="decimal" value="${s.defaultFee ?? ""}">`, { optional: true, hint: "Used when a kitten has no fee of its own." })}
           ${field(f, "defaultReservationFee", "Default reservation fee", `<input <CONTROL type="number" min="0" step="1" inputmode="decimal" value="${s.defaultReservationFee ?? ""}">`, { optional: true, hint: "Refundable if you can't deliver the kitten." })}</div>
         ${field(f, "feeIncludes", "What the kitten fee includes", `<textarea <CONTROL maxlength="400">${esc(s.feeIncludes)}</textarea>`, { optional: true })}
@@ -398,13 +404,40 @@ async function vSettings() {
       <div><button class="btn" type="submit">Save settings</button></div></form></div></div>
     <div class="box" id="securityBox"><h2>Security: sign-in email and password</h2><div class="pad" id="securityPad"><div class="loading" role="status"><div class="spinner"></div></div></div></div>`);
   renderSecurity();
+  wireCurrency(f);
   const form = $("#" + f);
   form.addEventListener("submit", async e => {
     e.preventDefault();
     const btn = $("button[type=submit]", form); busy(btn, true); formError(form, "");
-    try { settings = (await guarded(() => A("/api/admin/settings", { method: "PUT", body: Object.fromEntries(new FormData(form)) }))).settings; busy(btn, false); showFieldErrors(form, {}); toast("Settings saved"); renderBrand(); }
+    try { settings = (await guarded(() => A("/api/admin/settings", { method: "PUT", body: settingsBody(form) }))).settings; busy(btn, false); showFieldErrors(form, {}); toast("Settings saved"); renderBrand(); }
     catch (err) { busy(btn, false); showFieldErrors(form, err.fields); formError(form, err.message); }
   });
+}
+
+/* ---------------- currency picker ---------------- */
+const CURRENCIES = [["$", "US dollar"], ["£", "British pound"], ["€", "Euro"], ["CA$", "Canadian dollar"], ["A$", "Australian dollar"],
+  ["₦", "Nigerian naira"], ["GH₵", "Ghanaian cedi"], ["R", "South African rand"], ["KSh", "Kenyan shilling"]];
+function currencyField(f, current) {
+  const known = CURRENCIES.some(([sym]) => sym === current);
+  const opts = CURRENCIES.map(([sym, name]) => `<option value="${esc(sym)}" ${sym === current ? "selected" : ""}>${esc(name)} (${esc(sym)})</option>`).join("")
+    + `<option value="other" ${known ? "" : "selected"}>Other…</option>`;
+  return `<div>${field(f, "currency", "Currency", `<select <CONTROL>${opts}</select>`, { hint: `Prices will show like ${money(1500, current || "$")}.` })}
+    <div class="field" id="currencyOtherWrap" ${known ? "hidden" : ""}><label for="${f}-currencyOther">Your currency symbol</label>
+      <input id="${f}-currencyOther" name="currencyOther" maxlength="3" value="${known ? "" : esc(current || "")}" aria-describedby="hint-${f}-currencyOther err-${f}-currencyOther">
+      <span class="hint" id="hint-${f}-currencyOther">Up to 3 characters, for example ¥ or CHF.</span><span class="err" id="err-${f}-currencyOther"></span></div></div>`;
+}
+function wireCurrency(f) {
+  const sel = $(`#${f}-currency`), other = $(`#${f}-currencyOther`), wrap = $("#currencyOtherWrap"), hint = $(`#hint-${f}-currency`);
+  const sym = () => (sel.value === "other" ? other.value.trim() : sel.value);
+  const update = () => { wrap.hidden = sel.value !== "other"; hint.textContent = sym() ? `Prices will show like ${money(1500, sym())}.` : "Type your currency symbol below."; };
+  sel.addEventListener("change", () => { update(); if (sel.value === "other") other.focus(); });
+  other.addEventListener("input", update);
+}
+function settingsBody(form) {
+  const body = Object.fromEntries(new FormData(form));
+  if (body.currency === "other") body.currency = (body.currencyOther || "").trim();
+  delete body.currencyOther;
+  return body;
 }
 
 async function renderSecurity() {

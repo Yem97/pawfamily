@@ -47,5 +47,5 @@ export async function buildExport(data) {
 
 export const ageWords = { baby: "baby", young: "young", adult: "adult", senior: "senior" };
 export const speciesWords = { cat: "cat", dog: "dog", rabbit: "rabbit", other: "pet" };
-export const money = (n, cur = "£") => (n === null || n === undefined || n === "" ? "" : cur + Number(n).toLocaleString("en-GB"));
+export const money = (n, cur = "£") => (n === null || n === undefined || n === "" ? "" : (/[A-Za-z]$/.test(cur) ? cur + " " : cur) + Number(n).toLocaleString("en-GB"));
 export const feeOf = (a, s) => money(a.fee ?? s.defaultFee, s.currency);
