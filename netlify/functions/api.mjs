@@ -69,7 +69,7 @@ const animalSchema = {
 };
 const applicationSchema = {
   animalId: r.text(40),
-  intent: r.oneOf(["reserve", "buy"], { label: "Reserve or buy" }),
+  intent: r.oneOf(["reserve", "adopt", "buy"], { label: "Reserve or adopt" }), // "buy": older pages still open in a browser
   sexPreference: r.oneOf(["female", "male", "no-preference"], { label: "Male or female", fallback: "no-preference" }),
   name: r.text(100, { required: true, min: 2, label: "Your name" }),
   email: r.email(),
@@ -154,6 +154,7 @@ async function submitApplication(req, ctx) {
   honeypot(body);
   const limiter = await rateLimit(ctx.data, "forms", clientKey(req, ctx.context), 5, 3600e3);
   const v = validate(body, applicationSchema);
+  if (v.intent === "buy") v.intent = "adopt";
   if (!v.consent) throw new HttpError(422, "Please check the highlighted fields.", { consent: "Please confirm we may store your details to reply to your enquiry." });
   if (v.children === "yes" && !v.childrenAges) throw new HttpError(422, "Please check the highlighted fields.", { childrenAges: "Please tell us the children's ages." });
   let animalName = "Any available kitten";
@@ -165,8 +166,8 @@ async function submitApplication(req, ctx) {
   const rec = { id: newId(), createdAt: nowIso(), status: "new", notes: "", animalName, ...v };
   await ctx.data.setJSON(`applications/${sortKey()}_${rec.id}`, rec);
   await limiter.hit();
-  await notifyOwner(`New enquiry (${v.intent === "reserve" ? "reserve" : "buy now"}): ${animalName}`, [
-    ["Kitten", animalName], ["Wants to", v.intent === "reserve" ? "Reserve" : "Buy an available kitten"], ["Male or female", v.sexPreference],
+  await notifyOwner(`New enquiry (${v.intent === "reserve" ? "reserve" : "adopt now"}): ${animalName}`, [
+    ["Kitten", animalName], ["Wants to", v.intent === "reserve" ? "Reserve" : "Adopt an available kitten"], ["Male or female", v.sexPreference],
     ["Name", v.name], ["Email", v.email], ["Phone", v.phone], ["Delivery area", v.deliveryArea],
     ["Experience with kittens", v.experience + (v.experienceDetails ? `: ${v.experienceDetails}` : "")], ["Children", v.children + (v.childrenAges ? ` (${v.childrenAges})` : "")],
     ["Other pets", v.otherPets], ["Message", v.message],
@@ -521,37 +522,89 @@ async function submitStory(req, ctx) {
 
 /* ---------------- anonymous visit counts ---------------- */
 const BOT_UA = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|headless|lighthouse|monitor/i;
-async function recordHit(req, { data }) {
+
+/* Visitor stats. Each page view is stored as its own tiny record (hits/<day>/<time>-<random>), so two visits at the
+   same moment can never overwrite each other. Finished days are rolled up into stats/<day> the first time the owner
+   opens Visitors, and their hit records are then removed. Nothing personal is stored: no IP, no cookie, no identifier;
+   only the page, and for the first page of a visit: where it came from, the country and the kind of device. */
+const SOURCES = [
+  [/(^|\.)(facebook\.com|fb\.com|fb\.me|messenger\.com)$/, "facebook"], [/(^|\.)instagram\.com$/, "instagram"],
+  [/(^|\.)(whatsapp\.com|wa\.me)$/, "whatsapp"], [/(^|\.)tiktok\.com$/, "tiktok"], [/(^|\.)(t\.co|twitter\.com|x\.com)$/, "x"],
+  [/(^|\.)pinterest\.[a-z.]+$/, "pinterest"], [/(^|\.)(youtube\.com|youtu\.be)$/, "youtube"], [/(^|\.)google\.[a-z.]+$/, "google"],
+  [/(^|\.)bing\.com$/, "bing"], [/(^|\.)duckduckgo\.com$/, "duckduckgo"], [/(^|\.)yahoo\.[a-z.]+$/, "yahoo"],
+];
+const TAGGED = new Set(["facebook", "instagram", "whatsapp", "tiktok", "x", "pinterest", "youtube", "google", "email", "sms"]);
+export function sourceOf({ src, ref } = {}, ownHost = "") {
+  const tag = String(src || "").toLowerCase().trim();
+  if (/^[a-z0-9-]{1,24}$/.test(tag)) return TAGGED.has(tag) ? tag : `link:${tag}`;   // ?src=... share links win
+  let host = "";
+  try { host = new URL(String(ref || "")).hostname.toLowerCase().replace(/^www\./, ""); } catch { /* no referrer */ }
+  if (!host || host === ownHost.replace(/^www\./, "") || host.endsWith(".netlify.app") || /(^|\.)pawfamilyrehoming\.com$/.test(host)) return "direct";
+  for (const [re, name] of SOURCES) if (re.test(host)) return name;
+  return /^[a-z0-9.-]{3,80}$/.test(host) ? `site:${host}` : "other";
+}
+export const deviceOf = ua => (/iPad|Tablet|Android(?!.*Mobi)/i.test(ua) ? "tablet" : /Mobi|iPhone|iPod|Android/i.test(ua) ? "phone" : "computer");
+
+async function recordHit(req, { data, context }) {
   assertSameOrigin(req);
-  if (BOT_UA.test(req.headers.get("user-agent") || "")) return new Response(null, { status: 204 });
-  const text = (await req.text()).slice(0, 512);
-  let path = "";
-  try { path = String(JSON.parse(text).path || ""); } catch { /* ignore */ }
+  const ua = req.headers.get("user-agent") || "";
+  if (BOT_UA.test(ua)) return new Response(null, { status: 204 });
+  let body = {};
+  try { body = JSON.parse((await req.text()).slice(0, 1024)) || {}; } catch { /* ignore */ }
+  const path = String(body.path || "");
   if (!/^\/[a-z0-9\-/]{0,100}$/.test(path)) return new Response(null, { status: 204 });
-  const day = nowIso().slice(0, 10), key = `stats/${day}`;
-  const rec = (await data.getJSON(key)) || { date: day, total: 0, pages: {}, pets: {} };
-  rec.total += 1;
+  // The owner's own browsing (signed in to the dashboard in this browser) isn't counted.
+  if (/(^|;\s*)pf_session=/.test(req.headers.get("cookie") || "") && readSession(req, await getCredentials(data))) return new Response(null, { status: 204 });
   const pet = path.match(/^\/adopt\/([a-z0-9-]+)\/?$/);
-  if (pet) rec.pets[pet[1]] = (rec.pets[pet[1]] || 0) + 1;
-  const page = pet ? "/adopt/(pet)" : path.replace(/\/$/, "") || "/";
-  if (rec.pages[page] || Object.keys(rec.pages).length < 100) rec.pages[page] = (rec.pages[page] || 0) + 1;
-  await data.setJSON(key, rec);
+  const rec = { p: pet ? "/adopt/(pet)" : path.replace(/\/$/, "") || "/", pet: pet ? pet[1] : "" };
+  if (body.visit === true) {
+    const cc = String(context?.geo?.country?.code || "").toUpperCase();
+    Object.assign(rec, { v: 1, s: sourceOf(body, new URL(req.url).hostname), c: /^[A-Z]{2}$/.test(cc) ? cc : "", d: deviceOf(ua) });
+  }
+  await data.setJSON(`hits/${nowIso().slice(0, 10)}/${Date.now().toString(36)}-${randomBytes(4).toString("hex")}`, rec);
   return new Response(null, { status: 204 });
 }
+
+const STAT_GROUPS = ["pages", "pets", "sources", "countries", "devices"];
+const bump = (o, k, n = 1) => { if (k) o[k] = (o[k] || 0) + n; };
+async function dayStats(data, date, today) {
+  const saved = await data.getJSON(`stats/${date}`);
+  if (saved?.final) return saved;
+  const day = { date, total: saved?.total || 0, visits: saved?.visits || 0 };     // older days kept page totals only
+  for (const g of STAT_GROUPS) day[g] = { ...(saved?.[g] || {}) };
+  const keys = await data.listKeys(`hits/${date}/`);
+  for (let i = 0; i < keys.length; i += 50) {
+    const recs = await Promise.all(keys.slice(i, i + 50).map(k => data.getJSON(k)));
+    for (const h of recs) {
+      if (!h) continue;
+      day.total += 1; bump(day.pages, h.p); bump(day.pets, h.pet);
+      if (h.v) { day.visits += 1; bump(day.sources, h.s || "direct"); bump(day.countries, h.c || "??"); bump(day.devices, h.d || "computer"); }
+    }
+  }
+  if (date < today && (saved || keys.length)) {                                    // the day is over: roll it up once
+    day.final = true;
+    await data.setJSON(`stats/${date}`, day);
+    await Promise.all(keys.map(k => data.delete(k)));
+  }
+  return day;
+}
+
 async function adminStats(url, { data }) {
   const days = Math.min(90, Math.max(7, Number(url.searchParams.get("days")) || 30));
-  const today = new Date(nowIso().slice(0, 10) + "T00:00:00Z");
+  const todayStr = nowIso().slice(0, 10), today = new Date(todayStr + "T00:00:00Z");
   const dates = Array.from({ length: days }, (_, i) => new Date(today.getTime() - (days - 1 - i) * 864e5).toISOString().slice(0, 10));
-  const recs = await Promise.all(dates.map(d => data.getJSON(`stats/${d}`)));
-  const pages = {}, pets = {};
-  recs.forEach(rc => { if (!rc) return; for (const [k, n] of Object.entries(rc.pages || {})) pages[k] = (pages[k] || 0) + n; for (const [k, n] of Object.entries(rc.pets || {})) pets[k] = (pets[k] || 0) + n; });
+  const recs = await Promise.all(dates.map(d => dayStats(data, d, todayStr)));
+  const sum = {}; for (const g of STAT_GROUPS) sum[g] = {};
+  recs.forEach(rc => { for (const g of STAT_GROUPS) for (const [k, n] of Object.entries(rc[g] || {})) bump(sum[g], k, n); });
   const animals = await listRecords(data, "animals/");
   const nameOf = slug => animals.find(a => a.slug === slug)?.name || slug;
   const top = (o, n, f = k => k) => Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, n).map(([k, v]) => ({ key: f(k), views: v }));
   return ok({
-    days: dates.map((d, i) => ({ date: d, views: recs[i]?.total || 0 })),
-    total: recs.reduce((t, rc) => t + (rc?.total || 0), 0),
-    topPages: top(pages, 8), topPets: top(pets, 8, nameOf),
+    days: dates.map((d, i) => ({ date: d, views: recs[i].total || 0, visits: recs[i].visits || 0 })),
+    total: recs.reduce((t, rc) => t + (rc.total || 0), 0),
+    visits: recs.reduce((t, rc) => t + (rc.visits || 0), 0),
+    topPages: top(sum.pages, 8), topPets: top(sum.pets, 8, nameOf),
+    sources: top(sum.sources, 12), countries: top(sum.countries, 12), devices: top(sum.devices, 3),
   });
 }
 
@@ -597,7 +650,7 @@ async function route(req, context) {
       if (resource === "waitlist" && m === "POST" && !id) return joinWaitlist(req, ctx);
       if (resource === "waitlist" && m === "GET" && id === "unsubscribe") return unsubscribeWaitlist(url, stores);
       if (resource === "stories" && m === "POST") return submitStory(req, ctx);
-      if (resource === "hit" && m === "POST") return recordHit(req, stores);
+      if (resource === "hit" && m === "POST") return recordHit(req, ctx);
     }
 
     const needsAuth = area === "auth" || area === "admin";

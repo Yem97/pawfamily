@@ -1,6 +1,6 @@
 # Pawfamily
 
-Website and owner dashboard for **Pawfamily**, a home breeder of kittens. Kittens are raised and litter-trained at home, then reserved or bought for a kitten fee and delivered personally by the breeder with all ownership documents.
+Website and owner dashboard for **Pawfamily**, a home breeder of kittens. Kittens are raised and litter-trained at home, then reserved or adopted for a kitten fee and delivered personally by the breeder with all ownership documents.
 
 - **Live site:** deployed automatically to Netlify from `main`
 - **Domain:** `https://pawfamilyrehoming.com` (registered at Porkbun, DNS at Porkbun)
@@ -12,9 +12,9 @@ Website and owner dashboard for **Pawfamily**, a home breeder of kittens. Kitten
 
 **On phones**: kittens appear right after a short headline, as swipeable cards · bottom tab bar (Home, Pets, Enquire, Contact) · 2 kittens per row with a sticky filter bar · swipeable photo gallery and a sticky "Kitten fee · reservation £X · Enquire" bar on each kitten · 3-step enquiry form · dismissible announcement · small thumbnails for fast loading on mobile data. The dashboard gets bottom navigation and a floating "+ Add kitten" button. Desktop layout is unchanged.
 
-**Owner dashboard**: Secure sign-in · overview · add and edit kittens with up to 8 photos (resized automatically), mum and dad, kitten fee and reservation fee · one-click status (available, reserved, gone home, hidden) · enquiries with the buyer's answers (reserve or buy, male or female, experience, children, delivery area), stages New → Chatting → Reserved → Paid in full → Delivered / Declined, agreed fee, deposit, balance, payment and delivery dates, documents checklist and private notes · parents · litters · contact messages · happy tails · site settings (business name, licence number, fees, go-home age, payment and delivery info, announcement bar) · full JSON backup.
+**Owner dashboard**: Secure sign-in · overview · add and edit kittens with up to 8 photos (resized automatically), mum and dad, kitten fee and reservation fee · one-click status (available, reserved, gone home, hidden) · enquiries with the family's answers (reserve or adopt, male or female, experience, children, delivery area), stages New → Chatting → Reserved → Paid in full → Delivered / Declined, agreed fee, deposit, balance, payment and delivery dates, documents checklist and private notes · parents · litters · contact messages · happy tails · site settings (business name, licence number, fees, go-home age, payment and delivery info, announcement bar) · full JSON backup.
 
-**Also**: Facebook/WhatsApp previews with each kitten's photo · "Share your happy tail" (moderated) · waiting list with automatic new-kitten emails · anonymous visitor stats (no cookies) · sitemap and robots for Google · automatic monthly backups.
+**Also**: Facebook/WhatsApp previews with each kitten's photo · "Share your happy tail" (moderated) · waiting list with automatic new-kitten emails · anonymous visitor stats with sources, countries and phone vs computer (no cookies), tagged share links per kitten · sitemap and robots for Google · automatic monthly backups.
 
 Optional email alerts for every enquiry and message (via Resend).
 
@@ -53,8 +53,8 @@ See **[docs/SETUP.md](docs/SETUP.md)**. In short: run `npm run hash-password -- 
 ```bash
 npm install
 npm run dev          # http://localhost:8888
-npm test             # 21 API, security and feature tests
-npm run test:e2e     # 28 browser checks incl. 4 phone sizes (requires Playwright)
+npm test             # 28 API, security and feature tests
+npm run test:e2e     # 32 browser checks incl. 4 phone sizes (requires Playwright)
 ```
 
 ## Security summary

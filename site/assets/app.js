@@ -62,7 +62,7 @@ const reserveBand = (extra = "") => `<section class="band ${extra}"><div class="
 const stepsHtml = () => `<div class="steps">
   <div class="step"><div class="n">1</div><h3>Enquire</h3><p>Choose a kitten (or tell us what you're looking for) and answer a few quick questions.</p></div>
   <div class="step"><div class="n">2</div><h3>Chat</h3><p>We'll get in touch to talk about your home, your experience and the kitten that suits you best.</p></div>
-  <div class="step"><div class="n">3</div><h3>Reserve or buy</h3><p>Reserve with a refundable reservation fee, or buy an available kitten. A deposit or full payment is due before delivery.</p></div>
+  <div class="step"><div class="n">3</div><h3>Reserve or adopt</h3><p>Reserve with a refundable reservation fee, or adopt an available kitten. A deposit or full payment is due before delivery.</p></div>
   <div class="step"><div class="n">4</div><h3>Delivery</h3><p>We deliver your kitten personally, with the ownership documents and records, and check you're all set for the first days at home.</p></div></div>`;
 
 const litterCard = l => {
@@ -102,7 +102,7 @@ function pHome() {
   <section class="sec tint o-steps"><div class="wrap">
     <div class="sec-head"><div><div class="eyebrow">Simple and clear</div><h2>How it works</h2></div><a class="link" href="/how-to-adopt">Full details →</a></div>
     <div class="steps-full">${stepsHtml()}</div>
-    <a class="steps-pills" href="/how-to-adopt" aria-label="How it works: enquire, chat, reserve or buy, delivery"><span>1 Enquire</span><i aria-hidden="true">›</i><span>2 Chat</span><i aria-hidden="true">›</i><span>3 Reserve</span><i aria-hidden="true">›</i><span>4 Delivery</span></a>
+    <a class="steps-pills" href="/how-to-adopt" aria-label="How it works: enquire, chat, reserve or adopt, delivery"><span>1 Enquire</span><i aria-hidden="true">›</i><span>2 Chat</span><i aria-hidden="true">›</i><span>3 Reserve</span><i aria-hidden="true">›</i><span>4 Delivery</span></a>
   </div></section>
   ${litters.length ? `<section class="sec o-litters"><div class="wrap"><div class="sec-head"><div><div class="eyebrow">On the way</div><h2>Upcoming litters</h2></div><a class="link" href="/litters">All litters →</a></div><div class="litters">${litters.map(litterCard).join("")}</div></div></section>` : ""}
   ${stories.length ? `<section class="sec tint o-stories"><div class="wrap"><div class="sec-head"><div><div class="eyebrow">Happy families</div><h2>Now in their forever homes</h2></div><a class="link" href="/happy-tails">More stories →</a></div><div class="stories carousel">${stories.map(storyCard).join("")}</div></div></section>` : ""}
@@ -257,7 +257,7 @@ function renderApplyForm() {
       ${radios(f, "intent", "Would you like to…", LABELS.intent, preIntent)}
       ${radios(f, "sexPreference", "Male or female?", LABELS.sexPref, "no-preference")}</fieldset>
     <fieldset data-step="2"><legend>About you</legend>
-      <div class="row2">${field(f, "name", "Full name", `<input <CONTROL autocomplete="name" maxlength="100">`)}${field(f, "email", "Email", `<input <CONTROL type="email" autocomplete="email" maxlength="200">`)}</div>
+      <div class="row2">${field(f, "name", "Full name", `<input <CONTROL autocomplete="name" maxlength="100">`)}${field(f, "email", "Email (required)", `<input <CONTROL type="email" autocomplete="email" maxlength="200" required aria-required="true">`, { hint: "We reply by email. Never shown on the website." })}</div>
       <div class="row2">${field(f, "phone", "Phone", `<input <CONTROL type="tel" autocomplete="tel" maxlength="30">`, { optional: true })}${field(f, "deliveryArea", "Town or postcode for delivery", `<input <CONTROL autocomplete="postal-code" maxlength="60">`)}</div>
       ${radios(f, "experience", "Do you already have experience with kittens?", { yes: "Yes", no: "No, this is my first" })}
       ${field(f, "experienceDetails", "Tell us a little about it", `<textarea <CONTROL maxlength="800" placeholder="Cats you've had before, and for how long."></textarea>`, { optional: true })}
@@ -276,9 +276,9 @@ function renderApplyForm() {
   const validate = () => {
     const d = Object.fromEntries(new FormData(form)); d.consent = form.consent.checked;
     const errs = {};
-    if (!d.intent) errs.intent = "Please choose whether you'd like to reserve or buy.";
+    if (!d.intent) errs.intent = "Please choose whether you'd like to reserve or adopt.";
     const n = check.required(d.name, "Your name") || check.min(d.name, 2, "Your name"); if (n) errs.name = n;
-    const em = check.email(d.email); if (em) errs.email = em;
+    const em = String(d.email || "").trim() ? check.email(d.email) : "Please enter your email so we can reply to your enquiry."; if (em) errs.email = em;
     const ph = check.phone(d.phone); if (ph) errs.phone = ph;
     const da = check.required(d.deliveryArea, "Town or postcode"); if (da) errs.deliveryArea = da;
     if (!d.experience) errs.experience = "Please choose an answer.";
@@ -493,15 +493,15 @@ function pPrivacy() {
   return `<div class="page-head"><div class="wrap"><div class="eyebrow">Your data</div><h1>Privacy notice</h1><p class="lead">How ${who} uses the information you give us.</p></div></div>
     <section class="sec tight"><div class="wrap prose">
       <h2>What we collect</h2><p>When you send an enquiry or a message, we collect the details you enter: your name, email address, phone number (optional), delivery town or postcode, and your answers about your experience, your household and the kitten you're looking for.</p>
-      <p>If you reserve or buy a kitten, we also keep a record of payments, the delivery date and the documents handed over.</p>
+      <p>If you reserve or adopt a kitten, we also keep a record of payments, the delivery date and the documents handed over.</p>
       <p>If you join our waiting list, we keep your name, email and the kind of kitten you're looking for, only to email you when a matching kitten is available. Every alert has a link to stop them, which deletes your details immediately.</p>
       <p>If you send us a happy tail, we publish the story, photo and cat's name you choose to share once we've checked it. Your email is never shown.</p>
-      <h2>Why we collect it</h2><p>We use it only to reply to your enquiry, arrange your reservation, payment and delivery, and keep the records we need for each kitten. Our lawful basis is your consent, taking steps towards a sale you asked for, and our legal duty to keep financial records.</p>
+      <h2>Why we collect it</h2><p>We use it only to reply to your enquiry, arrange your reservation, payment and delivery, and keep the records we need for each kitten. Our lawful basis is your consent, taking steps towards an adoption agreement you asked for, and our legal duty to keep financial records.</p>
       <h2>Who can see it</h2><p>Only ${who}. We never sell or share your details for marketing. Data is stored securely with our website host (Netlify), and emails are delivered by our email provider.</p>
-      <h2>How long we keep it</h2><p>Enquiries that don't lead to a sale are deleted within 12 months. Payment and sale records are kept for as long as the law requires for accounting.</p>
+      <h2>How long we keep it</h2><p>Enquiries that don't lead to an adoption are deleted within 12 months. Payment and adoption records are kept for as long as the law requires for accounting.</p>
       <h2>Your rights</h2><p>You can ask to see, correct or delete your data at any time${s.email ? ` by emailing ${esc(s.email)}` : " by contacting us"}. You can also complain to the Information Commissioner's Office (ico.org.uk).</p>
       <h2>Cookies and visit counts</h2><p>The public website doesn't use tracking or advertising cookies. A single essential cookie is used only when the owner signs in to manage the site.</p>
-      <p>We count how many times each page is viewed, so we know which kittens people are interested in. These counts are anonymous: no cookies, no IP addresses and nothing that identifies you is stored. If your browser sends a "Do Not Track" or "Global Privacy Control" signal, your visits aren't counted at all.</p>
+      <p>We count how many times each page is viewed, so we know which kittens people are interested in. For the first page of a visit we also count where it came from (for example Facebook or Google), the country and whether it was a phone or a computer. These counts are anonymous totals: no cookies, no IP addresses and nothing that identifies you is stored. If your browser sends a "Do Not Track" or "Global Privacy Control" signal, your visits aren't counted at all.</p>
     </div></section>`;
 }
 
@@ -572,10 +572,28 @@ function render({ focus = true } = {}) {
   else window.scrollTo(0, 0);
   if (focus) main.focus({ preventScroll: true });
 }
+// Where this visit came from: a ?src= share link (e.g. ?src=whatsapp) or the referring site. Read once, then the tag is
+// removed from the address bar so shared links stay clean.
+let arrivalInfo = null;
+const arrival = () => arrivalInfo || (arrivalInfo = (() => {
+  const q = new URLSearchParams(location.search);
+  const src = (q.get("src") || q.get("utm_source") || "").toLowerCase().slice(0, 24);
+  if (q.has("src") || q.has("utm_source")) {
+    ["src", "utm_source", "utm_medium", "utm_campaign"].forEach(k => q.delete(k));
+    const rest = q.toString();
+    history.replaceState(history.state, "", location.pathname + (rest ? "?" + rest : "") + location.hash);
+  }
+  return { src, ref: document.referrer || "" };
+})());
 function countView(path) {
   if (navigator.doNotTrack === "1" || navigator.globalPrivacyControl) return;
-  try { const k = "pf-seen:" + path; if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, "1"); } catch { /* storage blocked: still count */ }
-  fetch("/api/public/hit", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify({ path }) }).catch(() => {});
+  let visit = true;
+  try {
+    const k = "pf-seen:" + path; if (sessionStorage.getItem(k)) return; sessionStorage.setItem(k, "1");
+    visit = !sessionStorage.getItem("pf-visit"); sessionStorage.setItem("pf-visit", "1");    // first page of this visit
+  } catch { /* storage blocked: count as a single-page visit */ }
+  const body = visit ? { path, visit, src: arrival().src, ref: arrival().ref } : { path };
+  fetch("/api/public/hit", { method: "POST", keepalive: true, headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
 }
 function closeMenu() { $("#drawer").classList.remove("open"); $("#menuBtn").setAttribute("aria-expanded", "false"); }
 

@@ -87,7 +87,7 @@ Whoever manages the Netlify account: run step 1 with a new temporary password, r
 
 ## Backups
 
-Dashboard → **Backup → Download backup**, once a month. The file contains buyers' personal details and payment records, so store it privately.
+Dashboard → **Backup → Download backup**, once a month. The file contains adopters' personal details and payment records, so store it privately.
 
 ## Local development
 
@@ -95,8 +95,8 @@ Dashboard → **Backup → Download backup**, once a month. The file contains bu
 npm install
 ADMIN_EMAIL=you@example.com ADMIN_PASSWORD_HASH='scrypt$…' SESSION_SECRET=$(openssl rand -base64 32) npm run dev
 # http://localhost:8888  (data saved in .data/, which is git-ignored)
-npm test           # 21 API tests
-npm run test:e2e   # 28 browser checks (needs Playwright)
+npm test           # 28 API tests
+npm run test:e2e   # 32 browser checks (needs Playwright)
 ```
 
 ## Before taking enquiries (UK)

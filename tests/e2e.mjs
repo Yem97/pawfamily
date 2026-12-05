@@ -46,7 +46,7 @@ await page.screenshot({ path: path.join(SHOTS, "01-home-empty.png") });
 step("empty home page renders with designed empty state");
 
 // 2. Every public route renders
-const RETIRED = /meet before you pay|never ask (you )?(for|to) pay|rescue|foster|donat|home check/i; // claims and wording that no longer apply
+const RETIRED = /meet before you pay|never ask (you )?(for|to) pay|rescue|foster|donat|home check|\bbuy(s|ing|er|ers)?\b|\bbought\b|purchas|\bsales?\b/i; // claims and wording that no longer apply
 for (const [p, h] of [["/", "Home-raised"], ["/adopt", "Our kittens"], ["/how-to-adopt", "How it works"], ["/parents", "Our cats"], ["/litters", "Upcoming litters"], ["/about", "About Pawfamily"], ["/happy-tails", "Happy tails"], ["/faq", "Frequently asked"], ["/contact", "Contact us"], ["/privacy", "Privacy notice"], ["/nope", "Sorry"]]) {
   await page.goto(BASE + p); await page.waitForSelector("main h1");
   assert.match(await page.textContent("main h1"), new RegExp(h), p);
@@ -143,7 +143,7 @@ step("public listing, filters, profile, fee and XSS-safe rendering");
 await page.click("text=Enquire about Bluebell"); await page.waitForSelector("#application");
 assert.equal(await page.$eval("#application-animalId", el => el.selectedOptions[0].textContent.startsWith("Bluebell")), true);
 await page.click("#application button[type=submit]"); await page.waitForSelector("#err-application-intent:not(:empty)");
-for (const f of ["name", "deliveryArea", "experience", "children", "consent"]) assert.ok(await page.isVisible(`#err-application-${f}:not(:empty)`), `error shown for ${f}`);
+for (const f of ["name", "email", "deliveryArea", "experience", "children", "consent"]) assert.ok(await page.isVisible(`#err-application-${f}:not(:empty)`), `error shown for ${f}`);
 await page.click('label.radio-chip:has(input[name=intent][value=reserve])'); await page.click('label.radio-chip:has(input[name=sexPreference][value=female])');
 await page.fill("#application-name", "Sam Lee"); await page.fill("#application-email", "sam@example.com"); await page.fill("#application-deliveryArea", "LS1 4AP");
 await page.click('label.radio-chip:has(input[name=experience][value=yes])'); await page.click('label.radio-chip:has(input[name=children][value=yes])');
@@ -151,7 +151,7 @@ await page.check("#application-consent"); await page.click("#application button[
 await page.waitForSelector("#err-application-childrenAges:not(:empty)");
 await page.fill("#application-childrenAges", "6 and 9"); await page.click("#application button[type=submit]");
 await page.waitForSelector("#applyDone"); assert.match(await page.textContent("#applyDone"), /Thank you, Sam/);
-step("enquiry: her questions (reserve/buy, male/female, experience, children + ages), validation, sent");
+step("enquiry: her questions (reserve/adopt, male/female, experience, children + ages), validation, sent");
 
 // 8. Contact form
 await page.goto(BASE + "/contact?topic=delivery"); await page.waitForSelector("#contact");
@@ -256,14 +256,37 @@ assert.ok(sitemap.includes(`/adopt/${petSlug}</loc>`));
 assert.match(await page.evaluate(async () => (await fetch("/robots.txt")).text()), /Sitemap: http:\/\/localhost:\d+\/sitemap\.xml/);
 step("pet pages carry Facebook/Google previews; sitemap lists pets; robots points to it");
 
-// Visitors
+// Visitors: two real visits from separate browsers (the owner's own browsing, signed in, isn't counted)
+const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+const v1 = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: IPHONE_UA }); const vp1 = await v1.newPage(); watch(vp1);
+await vp1.goto(`${BASE}/adopt/${petSlug}?src=whatsapp`); await vp1.waitForSelector(".profile h1");
+assert.equal(new URL(vp1.url()).search, "", "share-link tag removed from the address bar");
+await vp1.goto(BASE + "/faq"); await vp1.waitForSelector("main h1");
+const v2 = await browser.newContext({ userAgent: REAL_UA }); const vp2 = await v2.newPage(); watch(vp2);
+await vp2.goto(BASE + "/", { referer: "https://www.google.com/" }); await vp2.waitForSelector("main h1");
+await vp1.waitForTimeout(600); await v1.close(); await v2.close();
 await admin.goto(BASE + "/admin/#visitors"); await admin.waitForSelector(".stats");
 const views30 = Number(await admin.textContent(".stats .stat:nth-child(2) b"));
 assert.ok(views30 > 0, "page views were counted");
+assert.ok(Number(await admin.textContent(".stats .stat:nth-child(1) b")) >= 2, "visits counted");
+const srcText = await admin.textContent(".box:has(h2:text-is('Where visitors come from'))");
+assert.match(srcText, /WhatsApp/); assert.match(srcText, /Google search/);
+assert.match(await admin.textContent(".box:has(h2:text-is('Phone or computer'))"), /Phone/);
+await admin.click("[data-stats-days='7']"); await admin.waitForSelector("[data-stats-days='7'][aria-pressed='true']");
+assert.match(await admin.textContent(".box h2"), /Last 7 days/);
 assert.ok(await admin.isVisible("svg[aria-label^='Daily page views']"));
 await admin.screenshot({ path: path.join(SHOTS, "16-admin-visitors.png"), fullPage: true });
 assert.ok(!(await admin.isVisible('.a-nav a[href="#more"]')), "phone-only More item hidden on desktop");
-step(`visitors: anonymous views counted (${views30} in this test) with chart and top pets`);
+step(`visitors: views (${views30}), visits, sources (WhatsApp link, Google), devices, 7/30/90-day switch; tag stripped from URL`);
+// Share links per kitten
+await admin.goto(BASE + "/admin/#pets"); await admin.waitForSelector("[data-share-pet]");
+await admin.click("[data-share-pet]"); await admin.waitForSelector("#share-whatsapp");
+assert.match(await admin.inputValue("#share-whatsapp"), /\/adopt\/[a-z0-9-]+\?src=whatsapp$/);
+assert.match(await admin.inputValue("#share-facebook"), /\?src=facebook$/);
+await admin.click("[data-copy='share-whatsapp']"); await admin.waitForFunction(() => /Copied|Select/.test(document.querySelector("[data-copy='share-whatsapp']").textContent));
+await admin.screenshot({ path: path.join(SHOTS, "19-admin-share-link.png") });
+await admin.click("[data-close]");
+step("share links: tagged Facebook / WhatsApp / Instagram / TikTok links with copy buttons");
 
 // Backups
 await admin.goto(BASE + "/admin/#backup"); await admin.waitForSelector("#backupNow");
@@ -335,11 +358,15 @@ assert.ok(await m.isVisible('fieldset[data-step="1"]') && !(await m.isVisible('f
 assert.ok(!(await m.isVisible("#application button[type=submit]")), "send button waits for the last step");
 await m.click(".wizard-nav .next"); await m.waitForSelector("#err-application-intent:not(:empty)");
 assert.ok(!(await m.isVisible("#err-application-name:not(:empty)")), "only this step's fields are checked");
-await m.click('label.radio-chip:has(input[name=intent][value=buy])');
+await m.click('label.radio-chip:has(input[name=intent][value=adopt])');
 await m.screenshot({ path: path.join(SHOTS, "12-phone-apply-step1.png") });
 await m.click(".wizard-nav .next"); await m.waitForSelector('fieldset[data-step="2"].on');
-await m.fill("#application-name", "Mia Patel"); await m.fill("#application-email", "mia@example.com"); await m.fill("#application-deliveryArea", "LS6 2AB");
+await m.fill("#application-name", "Mia Patel"); await m.fill("#application-deliveryArea", "LS6 2AB");
 await m.click('label.radio-chip:has(input[name=experience][value=no])'); await m.click('label.radio-chip:has(input[name=children][value=no])');
+await m.click(".wizard-nav .next"); await m.waitForSelector("#err-application-email:not(:empty)");
+assert.match(await m.textContent("#err-application-email"), /enter your email/i, "email is required");
+assert.ok(await m.isVisible('fieldset[data-step="2"].on'), "can't move on without an email");
+await m.fill("#application-email", "mia@example.com");
 await m.click(".wizard-nav .next"); await m.waitForSelector('fieldset[data-step="3"].on');
 await m.click(".wizard-nav .prev"); await m.waitForSelector('fieldset[data-step="2"].on');
 assert.equal(await m.inputValue("#application-name"), "Mia Patel", "answers kept when going back");

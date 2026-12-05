@@ -84,10 +84,10 @@ async function vOverview() {
     ${me.source === "netlify" ? `<div class="setup-note"><b>You're signed in with the temporary password.</b> Set your own email and password in <a class="link" href="#settings">Settings → Security</a>. It takes a minute.</div><br>` : ""}
     ${s.stories.pending ? `<div class="setup-note"><b>${s.stories.pending} happy tail${s.stories.pending === 1 ? "" : "s"} waiting for your approval.</b> <a class="link" href="#stories">Review now</a></div><br>` : ""}
     ${!s.email.owner ? `<div class="setup-note">Email alerts are off, so you won't be emailed about new enquiries. Check here regularly, or set up email (see docs/SETUP.md).</div><br>` : ""}
-    ${!settings.email || !settings.town ? `<div class="setup-note">Finish your setup: add your contact email and town in <a class="link" href="#settings">Settings</a> so buyers can find you.</div><br>` : ""}
+    ${!settings.email || !settings.town ? `<div class="setup-note">Finish your setup: add your contact email and town in <a class="link" href="#settings">Settings</a> so families can find you.</div><br>` : ""}
     <div class="box"><h2>Latest enquiries <a class="link" href="#applications">View all</a></h2>
       ${s.recentApplications.length ? `<ul class="list">${s.recentApplications.map(a => `<li class="text"><div><b class="t">${esc(a.name)}</b> <span class="pill ${esc(a.status)}">${esc(LABELS.appStatus[a.status])}</span>
-        <div class="s">${esc(LABELS.intent[a.intent] || "Enquiry")} · ${esc(a.animalName)} · ${esc(fmtDateTime(a.createdAt))}</div></div><div class="ctrl"><a class="btn light sm" href="#applications">Open</a></div></li>`).join("")}</ul>`
+        <div class="s">${esc(LABELS.intent[a.intent === "buy" ? "adopt" : a.intent] || "Enquiry")} · ${esc(a.animalName)} · ${esc(fmtDateTime(a.createdAt))}</div></div><div class="ctrl"><a class="btn light sm" href="#applications">Open</a></div></li>`).join("")}</ul>`
         : `<div class="pad muted">No enquiries yet. They'll appear here as soon as someone sends one.</div>`}</div>
     <div class="box"><h2>Latest messages <a class="link" href="#messages">View all</a></h2>
       ${s.recentMessages.length ? `<ul class="list">${s.recentMessages.map(m => `<li class="text"><div><b class="t">${esc(m.name)}</b> <span class="pill ${esc(m.status)}">${m.status === "new" ? "New" : "Replied"}</span>
@@ -110,7 +110,7 @@ async function vPets() {
         <div class="s">${esc(LABELS.species[a.species])} · ${esc(LABELS.sex[a.sex])} · ${esc(ageText(a))} · ${a.fee !== null && a.fee !== undefined ? esc(money(a.fee, settings.currency)) : settings.defaultFee !== null ? `${esc(money(settings.defaultFee, settings.currency))} (default)` : "Fee not set"} · ${(a.photos || []).length} photo${(a.photos || []).length === 1 ? "" : "s"}</div></div>
       <div class="ctrl"><label class="sr-only" for="st-${esc(a.id)}">Status for ${esc(a.name)}</label>
         <select id="st-${esc(a.id)}" data-pet-status="${esc(a.id)}">${Object.entries(LABELS.status).map(([v, l]) => `<option value="${v}" ${a.status === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-        ${a.status === "available" || a.status === "reserved" ? `<a class="btn light sm" href="/adopt/${esc(a.slug)}" target="_blank" rel="noopener">View</a>` : ""}
+        ${a.status === "available" || a.status === "reserved" ? `<a class="btn light sm" href="/adopt/${esc(a.slug)}" target="_blank" rel="noopener">View</a><button class="btn light sm" type="button" data-share-pet="${esc(a.slug)}">Share link</button>` : ""}
         <button class="btn light sm" type="button" data-edit-pet="${esc(a.id)}">Edit</button>
         <button class="btn danger sm" type="button" data-delete-pet="${esc(a.id)}">Delete</button></div></li>`).join("")}</ul>`
       : `<div class="pad"><div class="empty"><h3>No kittens yet</h3><p>Add your first kitten with a few photos and a description. They'll appear on the website as soon as you save.</p><button class="btn sm" type="button" data-new-pet>+ Add a kitten</button></div></div>`}</div>`);
@@ -148,7 +148,7 @@ async function petEditor(id) {
       <div class="row2">${field(f, "mum", "Mum", `<select <CONTROL>${parentOpts("mum", a.mum)}</select>`, { optional: true, hint: parents.length ? "" : "Add parents under Parents first." })}${field(f, "dad", "Dad", `<select <CONTROL>${parentOpts("dad", a.dad)}</select>`, { optional: true })}</div></fieldset>
     <fieldset><legend>Personality</legend>${boxes("traits", LABELS.traits, a.traits || [])}</fieldset>
     <fieldset><legend>Health</legend>${boxes("health", LABELS.health, a.health || [])}
-      ${field(f, "healthNotes", "Health notes", `<textarea <CONTROL maxlength="600" placeholder="Any conditions, medication or diet buyers should know about.">${esc(a.healthNotes)}</textarea>`, { optional: true })}</fieldset>
+      ${field(f, "healthNotes", "Health notes", `<textarea <CONTROL maxlength="600" placeholder="Any conditions, medication or diet new families should know about.">${esc(a.healthNotes)}</textarea>`, { optional: true })}</fieldset>
     <fieldset><legend>Listing</legend>
       <div class="row2">${field(f, "status", "Status", `<select <CONTROL>${opts(LABELS.status, a.status)}</select>`)}
         ${field(f, "fee", `Kitten fee (${settings.currency})`, `<input <CONTROL type="number" min="0" step="1" inputmode="decimal" value="${a.fee ?? ""}" placeholder="${settings.defaultFee ?? ""}">`, { optional: true, hint: settings.defaultFee !== null ? `Leave blank to use your default (${money(settings.defaultFee, settings.currency)}).` : "Leave blank to show 'Ask us'. Set a default in Settings." })}</div>
@@ -221,10 +221,10 @@ async function vApplications() {
   const money2 = n => money(n, cur);
   const num = (id, name, label, v) => `<div class="field"><label for="${name}-${id}">${label}</label><input id="${name}-${id}" data-pay="${name}" type="number" min="0" step="1" inputmode="decimal" value="${v ?? ""}"></div>`;
   const date = (id, name, label, v) => `<div class="field"><label for="${name}-${id}">${label}</label><input id="${name}-${id}" data-pay="${name}" type="date" value="${esc(v || "")}"></div>`;
-  shell("applications", `<div class="a-head"><div><h1>Enquiries</h1><p>Move each enquiry through the stages and record payments and delivery. Buyers can't see any of this.</p></div></div>
+  shell("applications", `<div class="a-head"><div><h1>Enquiries</h1><p>Move each enquiry through the stages and record payments and delivery. Families can't see any of this.</p></div></div>
     <div class="chips mt-s">${chip("open", "Open", list.filter(OPEN_STAGES).length)}${Object.entries(LABELS.appStatus).map(([v, l]) => chip(v, l, list.filter(a => a.status === v).length)).join("")}${chip("all", "All", list.length)}</div><br>
     <div class="box">${shown.length ? `<ul class="list">${shown.map(a => { const id = esc(a.id), bal = balance(a); return `<li class="text" data-enquiry="${id}"><div>
-      <b class="t">${esc(a.name)}</b> <span class="pill ${esc(a.status)}">${esc(LABELS.appStatus[a.status] || a.status)}</span> ${a.intent ? `<span class="pill plain">${esc(LABELS.intent[a.intent])}</span>` : ""}
+      <b class="t">${esc(a.name)}</b> <span class="pill ${esc(a.status)}">${esc(LABELS.appStatus[a.status] || a.status)}</span> ${a.intent ? `<span class="pill plain">${esc(LABELS.intent[a.intent === "buy" ? "adopt" : a.intent])}</span>` : ""}
       <div class="s">${esc(a.animalName)} · received ${esc(fmtDateTime(a.createdAt))}${bal !== null ? ` · ${bal === 0 ? "paid in full" : `balance ${esc(money2(bal))}`}` : ""}</div>
       <details class="app-more" ${isPhone() ? "" : "open"}><summary>Show details, payments &amp; delivery</summary>
       <dl class="kv"><dt>Email</dt><dd>${esc(a.email)}</dd>${a.phone ? `<dt>Phone</dt><dd>${esc(a.phone)}</dd>` : ""}
@@ -252,7 +252,7 @@ async function vParents() {
     <div class="box">${parents.length ? `<ul class="list">${parents.map(p => `<li>${photo(p.photo, p.name, { thumb: true })}<div><b class="t">${esc(p.name)}</b> <span class="pill plain">${esc(LABELS.role[p.role])}</span>
       <div class="s">${[p.breed, p.colour, p.born ? `born ${p.born}` : ""].filter(Boolean).map(esc).join(" · ")}</div></div>
       <div class="ctrl"><button class="btn light sm" type="button" data-edit-parent="${esc(p.id)}">Edit</button><button class="btn danger sm" type="button" data-delete-parent="${esc(p.id)}">Delete</button></div></li>`).join("")}</ul>`
-      : `<div class="pad muted">No parents yet. Add your mums and dads with a photo; buyers love meeting them.</div>`}</div>`);
+      : `<div class="pad muted">No parents yet. Add your mums and dads with a photo; families love meeting them.</div>`}</div>`);
 }
 function parentEditor(id) {
   const existing = parents.find(p => p.id === id);
@@ -295,7 +295,7 @@ async function vLitters() {
     <div class="box">${litters.length ? `<ul class="list">${litters.map(l => `<li class="text"><div><b class="t">${esc([nameOf(l.mum), nameOf(l.dad)].filter(Boolean).join(" × ") || "Litter")}</b> <span class="pill plain">${esc(LABELS.litterStatus[l.status])}</span> <span class="pill ${l.published ? "published" : "draft"}">${l.published ? "Published" : "Draft"}</span>
       <div class="s">${esc(l.when)}${l.details ? ` · ${esc(l.details)}` : ""}</div></div>
       <div class="ctrl"><button class="btn light sm" type="button" data-edit-litter="${esc(l.id)}">Edit</button><button class="btn danger sm" type="button" data-delete-litter="${esc(l.id)}">Delete</button></div></li>`).join("")}</ul>`
-      : `<div class="pad muted">No litters yet. Add one so buyers can reserve early.</div>`}</div>`);
+      : `<div class="pad muted">No litters yet. Add one so families can reserve early.</div>`}</div>`);
 }
 function litterEditor(id) {
   const existing = litters.find(l => l.id === id);
@@ -306,7 +306,7 @@ function litterEditor(id) {
     <div class="row2">${field(f, "mum", "Mum", `<select <CONTROL>${popts("mum", l.mum)}</select>`)}${field(f, "dad", "Dad", `<select <CONTROL>${popts("dad", l.dad)}</select>`)}</div>
     <div class="row2">${field(f, "status", "Status", `<select <CONTROL>${Object.entries(LABELS.litterStatus).map(([v, t]) => `<option value="${v}" ${l.status === v ? "selected" : ""}>${t}</option>`).join("")}</select>`)}
       ${field(f, "when", "Expected or born", `<input <CONTROL maxlength="60" value="${esc(l.when)}" placeholder="For example: March 2027">`)}</div>
-    ${field(f, "details", "Details", `<textarea <CONTROL maxlength="800" placeholder="Expected colours, how many kittens, anything buyers should know.">${esc(l.details)}</textarea>`, { optional: true })}
+    ${field(f, "details", "Details", `<textarea <CONTROL maxlength="800" placeholder="Expected colours, how many kittens, anything families should know.">${esc(l.details)}</textarea>`, { optional: true })}
     <label class="checkline"><input type="checkbox" name="published" ${l.published ? "checked" : ""}><span>Show on the website</span></label></form>`,
     `<button class="btn" type="submit" form="${f}">${existing ? "Save changes" : "Add litter"}</button><button class="btn light" type="button" data-close>Cancel</button>`);
   const form = $("#" + f);
@@ -338,7 +338,7 @@ let stories = [];
 async function vStories() {
   await refreshCounts();
   stories = (await A("/api/admin/stories")).stories;
-  shell("stories", `<div class="a-head"><div><h1>Happy tails</h1><p>Stories and photos from your buyers. Published stories appear on the website and build trust with new buyers.</p></div><button class="btn sm" type="button" data-edit-story="new">+ Add a story</button></div>
+  shell("stories", `<div class="a-head"><div><h1>Happy tails</h1><p>Stories and photos from your adopters. Published stories appear on the website and build trust with new families.</p></div><button class="btn sm" type="button" data-edit-story="new">+ Add a story</button></div>
     <div class="box">${stories.length ? `<ul class="list">${[...stories].sort((a, b) => (b.submitted && !b.published) - (a.submitted && !a.published)).map(s => `<li>${photo(s.photo, s.title, { thumb: true })}<div><b class="t">${esc(s.title)}</b> <span class="pill ${s.published ? "published" : s.submitted ? "new" : "draft"}">${s.published ? "Published" : s.submitted ? "Waiting for approval" : "Draft"}</span>
       <div class="s">${esc(s.animalName || "")}${s.animalName ? " · " : ""}${esc(fmtDate(s.createdAt))}${s.submittedBy ? ` · sent by ${esc(s.submittedBy.name)} (${esc(s.submittedBy.email)})` : ""}</div>
       ${s.submitted && !s.published ? `<div class="msg">${esc(s.body)}</div>` : ""}</div>
@@ -484,21 +484,55 @@ async function vWaitlist() {
 }
 
 /* ---------------- visitors ---------------- */
+let statsDays = 30;
+const SOURCE_NAMES = { facebook: "Facebook", instagram: "Instagram", whatsapp: "WhatsApp", tiktok: "TikTok", x: "X (Twitter)", pinterest: "Pinterest",
+  youtube: "YouTube", google: "Google search", bing: "Bing search", duckduckgo: "DuckDuckGo", yahoo: "Yahoo search", email: "Email", sms: "Text message",
+  direct: "Direct (typed in, bookmark or an app)", other: "Other" };
+const sourceName = k => SOURCE_NAMES[k] || (k.startsWith("site:") ? k.slice(5) : k.startsWith("link:") ? `Link tagged “${k.slice(5)}”` : k);
+const regionNames = (() => { try { return new Intl.DisplayNames(["en"], { type: "region" }); } catch { return null; } })();
+const countryName = code => (code === "??" ? "Unknown" : regionNames?.of(code) || code);
+const flag = code => (/^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...[...code].map(c => 0x1f1a5 + c.charCodeAt(0))) + " " : "");
+const DEVICE_NAMES = { phone: "Phone", tablet: "Tablet", computer: "Computer" };
+const meter = pct => `<svg class="meter" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="6" rx="3" fill="#f3e3e1"/><rect width="${Math.max(1, Math.min(100, pct)).toFixed(1)}" height="6" rx="3" fill="#a4515a"/></svg>`;
 async function vVisitors() {
   await refreshCounts();
-  const st = await A("/api/admin/stats?days=30");
-  const last7 = st.days.slice(-7).reduce((t, d) => t + d.views, 0);
+  const st = await A(`/api/admin/stats?days=${statsDays}`);
   const max = Math.max(1, ...st.days.map(d => d.views));
   const W = 600, H = 140, bw = W / st.days.length;
-  const bars = st.days.map((d, i) => { const h = Math.round((d.views / max) * (H - 20)); return `<rect x="${(i * bw + 2).toFixed(1)}" y="${H - h}" width="${(bw - 4).toFixed(1)}" height="${h}" rx="3" fill="${i === st.days.length - 1 ? "#a4515a" : "#e9bcb9"}"><title>${esc(fmtDate(d.date))}: ${d.views} views</title></rect>`; }).join("");
+  const bars = st.days.map((d, i) => { const h = Math.round((d.views / max) * (H - 20)); return `<rect x="${(i * bw + (bw > 6 ? 2 : 0.5)).toFixed(1)}" y="${H - h}" width="${Math.max(1, bw - (bw > 6 ? 4 : 1)).toFixed(1)}" height="${h}" rx="${bw > 6 ? 3 : 1}" fill="${i === st.days.length - 1 ? "#a4515a" : "#e9bcb9"}"><title>${esc(fmtDate(d.date))}: ${d.visits} visit${d.visits === 1 ? "" : "s"}, ${d.views} page view${d.views === 1 ? "" : "s"}</title></rect>`; }).join("");
   const pageName = k => ({ "/": "Home", "/adopt": "Our kittens", "/adopt/(pet)": "Kitten pages", "/parents": "Meet the parents", "/litters": "Upcoming litters", "/how-to-adopt": "How it works", "/happy-tails": "Happy tails", "/about": "About", "/faq": "FAQ", "/contact": "Contact", "/privacy": "Privacy" }[k] || k);
-  const rows = (list, f = x => x) => list.length ? `<ul class="list">${list.map(r => `<li class="text"><div><b class="t">${esc(f(r.key))}</b></div><div class="ctrl"><b>${r.views}</b>&nbsp;<span class="s">views</span></div></li>`).join("")}</ul>` : `<div class="pad muted">No visits counted yet.</div>`;
-  shell("visitors", `<div class="a-head"><div><h1>Visitors</h1><p>Anonymous page views: no cookies, no personal data. Counted once per page per visit.</p></div></div>
-    <div class="stats"><div class="stat hl"><b>${last7}</b><span>Views, last 7 days</span></div><div class="stat"><b>${st.total}</b><span>Views, last 30 days</span></div>
-      <div class="stat"><b>${st.topPets[0] ? esc(st.topPets[0].views) : 0}</b><span>${st.topPets[0] ? `Top kitten: ${esc(st.topPets[0].key)}` : "Top kitten"}</span></div><div class="stat"><b>${st.days[st.days.length - 1].views}</b><span>Views today</span></div></div>
-    <div class="box"><h2>Last 30 days</h2><div class="pad"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Daily page views for the last 30 days">${bars}</svg></div></div>
+  const rows = (list, f = x => x, unit = "views") => list.length ? `<ul class="list">${list.map(r => `<li class="text"><div><b class="t">${esc(f(r.key))}</b></div><div class="ctrl"><b>${r.views}</b>&nbsp;<span class="s">${unit}</span></div></li>`).join("")}</ul>` : `<div class="pad muted">No visits counted yet.</div>`;
+  const shareRows = (list, f) => { const tot = list.reduce((t, r) => t + r.views, 0); return list.length && tot ? `<ul class="list share-list">${list.map(r => { const pct = (r.views / tot) * 100; return `<li class="text"><div class="grow"><div class="share-top"><b class="t">${f(r.key)}</b><span class="s"><b>${Math.round(pct)}%</b> · ${r.views} visit${r.views === 1 ? "" : "s"}</span></div>${meter(pct)}</div></li>`; }).join("")}</ul>` : `<div class="pad muted">No visits counted yet. Visits from now on show here.</div>`; };
+  const topSrc = st.sources[0];
+  const seg = [7, 30, 90].map(n => `<button class="chip ${n === statsDays ? "on" : ""}" type="button" data-stats-days="${n}" aria-pressed="${n === statsDays}">${n} days</button>`).join("");
+  shell("visitors", `<div class="a-head"><div><h1>Visitors</h1><p>Anonymous counts: no cookies, no personal data. Your own visits while signed in here aren't counted.</p></div><div class="chips" role="group" aria-label="Period">${seg}</div></div>
+    <div class="stats"><div class="stat hl"><b>${st.visits}</b><span>Visits, last ${statsDays} days</span></div><div class="stat"><b>${st.total}</b><span>Page views, last ${statsDays} days</span></div>
+      <div class="stat"><b>${st.days[st.days.length - 1].views}</b><span>Page views today</span></div><div class="stat"><b>${topSrc ? Math.round((topSrc.views / Math.max(1, st.visits)) * 100) + "%" : "–"}</b><span>${topSrc ? `Top source: ${esc(sourceName(topSrc.key))}` : "Top source"}</span></div></div>
+    <div class="box"><h2>Last ${statsDays} days</h2><div class="pad"><svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Daily page views for the last ${statsDays} days">${bars}</svg></div></div>
+    <div class="box"><h2>Where visitors come from</h2>${shareRows(st.sources, k => esc(sourceName(k)))}
+      <p class="hint pad-x">WhatsApp and some apps hide where a visit came from, so it shows as “Direct”. Use <b>Share link</b> on a kitten (Kittens page) to see those visits by name.</p></div>
+    <div class="stats-2"><div class="box"><h2>Countries</h2>${shareRows(st.countries, k => esc(flag(k) + countryName(k)))}</div>
+      <div class="box"><h2>Phone or computer</h2>${shareRows(st.devices, k => esc(DEVICE_NAMES[k] || k))}</div></div>
     <div class="box"><h2>Most viewed kittens</h2>${rows(st.topPets)}</div>
     <div class="box"><h2>Most viewed pages</h2>${rows(st.topPages, pageName)}</div>`);
+}
+
+/* Share links: the same kitten page, tagged so its visits show under the right source in Visitors. */
+function shareDialog(slug) {
+  const a = pets.find(p => p.slug === slug); if (!a) return;
+  const base = `${location.origin}/adopt/${a.slug}`;
+  const link = src => `${base}?src=${src}`;
+  const text = `Meet ${a.name}! ${link("whatsapp")}`;
+  const row = (src, label) => `<div class="field"><label for="share-${src}">${label}</label><div class="copy-row"><input id="share-${src}" readonly value="${esc(link(src))}"><button class="btn light sm" type="button" data-copy="share-${src}">Copy</button></div></div>`;
+  openDialog(`Share ${a.name}`, `<p class="muted">Use the matching link when you post, so you can see in <b>Visitors</b> how many people each one brings.</p>
+    <div class="share-fields mt-s">${row("facebook", "For Facebook")}${row("whatsapp", "For WhatsApp")}${row("instagram", "For Instagram (bio or story link)")}${row("tiktok", "For TikTok")}</div>
+    <div class="btn-row mt-m"><a class="btn sm" href="https://wa.me/?text=${encodeURIComponent(text)}" target="_blank" rel="noopener noreferrer">Send on WhatsApp</a><a class="btn light sm" href="https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(link("facebook"))}" target="_blank" rel="noopener noreferrer">Post on Facebook</a></div>`,
+    `<button class="btn light" type="button" data-close>Done</button>`);
+}
+async function copyField(id, btn) {
+  const input = $("#" + id); let done = false;
+  try { await navigator.clipboard.writeText(input.value); done = true; } catch { input.select(); try { done = document.execCommand("copy"); } catch { /* manual copy */ } }
+  btn.textContent = done ? "Copied ✓" : "Select and copy"; setTimeout(() => { if (btn.isConnected) btn.textContent = "Copy"; }, 2000);
 }
 
 /* ---------------- more (phones) ---------------- */
@@ -521,7 +555,7 @@ async function vBackup() {
       ${backups.length ? `<ul class="list">${backups.map(d => `<li class="text"><div><b class="t">${esc(fmtDate(d, true))}</b></div><div class="ctrl"><button class="btn light sm" type="button" data-backup-dl="${esc(d)}">Download</button></div></li>`).join("")}</ul>` : `<div class="pad muted">No automatic backups yet. The first one is saved on the 1st of next month, or press "Save a backup now".</div>`}</div>
     <div class="box"><h2>Download right now</h2><div class="pad"><p>Get a copy of everything as it is this minute.</p>
       <div class="btn-row mt-m"><button class="btn" type="button" id="downloadBackup">Download backup</button></div>
-      <p class="hint mt-m">Backups contain buyers' personal details. Store them privately and delete old copies you no longer need.</p></div></div>`);
+      <p class="hint mt-m">Backups contain adopters' personal details. Store them privately and delete old copies you no longer need.</p></div></div>`);
 }
 async function downloadBackup(btn, date) {
   busy(btn, true, "Preparing…");
@@ -547,6 +581,9 @@ document.addEventListener("click", e => {
   if (b.hasAttribute("data-close")) { dlg.close(); return; }
   if (b.id === "logout" || b.id === "logoutMore") { act(async () => { await api("/api/auth/logout", { method: "POST" }); me.signedIn = false; location.hash = ""; renderLogin(); toast("Signed out"); }); return; }
   if (b.hasAttribute("data-new-pet")) return petEditor(null);
+  if (b.dataset.sharePet) return shareDialog(b.dataset.sharePet);
+  if (b.dataset.copy) return copyField(b.dataset.copy, b);
+  if (b.dataset.statsDays) { statsDays = Number(b.dataset.statsDays); act(vVisitors); return; }
   if (b.dataset.editPet) return petEditor(b.dataset.editPet);
   if (b.dataset.deletePet) return confirmStep(b, () => act(async () => { await A(`/api/admin/animals/${b.dataset.deletePet}`, { method: "DELETE" }); toast("Pet deleted"); vPets(); }));
   if (b.dataset.appFilter) { appFilter = b.dataset.appFilter; act(vApplications); return; }

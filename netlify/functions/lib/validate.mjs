@@ -14,7 +14,7 @@ export const rules = {
   },
   email: ({ required = true } = {}) => v => {
     const s = clean(v).toLowerCase();
-    if (!s) return required ? [null, "Email address is required."] : [""];
+    if (!s) return required ? [null, "Please enter your email so we can reply."] : [""];
     if (s.length > 200 || !EMAIL.test(s)) return [null, "Enter an email address like name@example.com."];
     return [s];
   },

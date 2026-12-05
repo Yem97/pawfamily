@@ -260,3 +260,20 @@ test("currency: the owner's choice is saved and used everywhere prices are shown
   assert.equal(empty.status, 422);
   await call("PUT", "/api/admin/settings", { ...cur, currency: "$" }, { auth: true });
 });
+
+test("enquiries: email is required; 'adopt' wording; older pages sending 'buy' are recorded as adopt", async () => {
+  const base = { animalId: "any", intent: "adopt", sexPreference: "female", name: "Nia Cole", email: "nia@example.com", deliveryArea: "Austin 78701",
+    experience: "yes", children: "no", consent: true };
+  const noEmail = await call("POST", "/api/public/applications", { ...base, email: "" });
+  assert.equal(noEmail.status, 422); assert.match(noEmail.body.fields.email, /enter your email/i);
+  const r = await call("POST", "/api/public/applications", base);
+  assert.equal(r.status, 200);
+  const legacy = await call("POST", "/api/public/applications", { ...base, intent: "buy", name: "Old Page" });
+  assert.equal(legacy.status, 200);
+  if (!cookie) { const l = await call("POST", "/api/auth/login", { email: "owner@example.com", password: "correct horse battery" }); cookie = l.headers.get("set-cookie").split(";")[0]; }
+  const list = (await call("GET", "/api/admin/applications", undefined, { auth: true })).body.applications;
+  assert.equal(list.find(a => a.name === "Nia Cole").intent, "adopt");
+  assert.equal(list.find(a => a.name === "Old Page").intent, "adopt");
+  const junk = await call("POST", "/api/public/applications", { ...base, intent: "purchase" });
+  assert.equal(junk.status, 422);
+});

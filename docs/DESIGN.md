@@ -1,6 +1,6 @@
 # Pawfamily: system design
 
-Pawfamily is a home breeder. Kittens are raised, litter-trained and socialised at home. A buyer enquires, chats with the breeder, then either reserves a kitten (refundable reservation fee) or buys an available one (kitten fee plus delivery). A deposit or full payment is due before delivery. The breeder delivers each kitten personally with the ownership documents and records. The brand name works for other species later.
+Pawfamily is a home breeder. Kittens are raised, litter-trained and socialised at home. A family enquires, chats with the breeder, then either reserves a kitten (refundable reservation fee) or adopts an available one (kitten fee plus delivery). A deposit or full payment is due before delivery. The breeder delivers each kitten personally with the ownership documents and records. The brand name works for other species later.
 
 The site stays neutral on viewings and video calls: it neither promises nor rules them out.
 
@@ -17,10 +17,10 @@ Domain: `https://pawfamilyrehoming.com` (Porkbun). Every canonical link, share p
 | P2 | When a visitor filters by species, sex or age group, the site shall show only matching animals and the match count. |
 | P3 | The site shall give each animal its own shareable page (`/adopt/<slug>`) with photos, story, parents, health checklist, temperament, kitten fee, reservation fee and ready date. |
 | P4 | The site shall show the kitten fee and what it includes wherever a kitten is shown, and the reservation fee with "refundable if we can't deliver", so no visitor mistakes it for a free giveaway. |
-| P5 | When a visitor submits an enquiry (reserve or buy, kitten, male or female, experience, children and ages, other pets, delivery area, contact details, consent), the system shall store it, notify the owner by email (if configured) and confirm on screen. |
+| P5 | When a visitor submits an enquiry (reserve or adopt, kitten, male or female, experience, children and ages, other pets, delivery area, contact details with a required email, consent), the system shall store it, notify the owner by email (if configured) and confirm on screen. |
 | P6 | When a visitor submits the contact form with valid details, the system shall store it and notify the owner by email (if configured). |
 | P7 | If a form field is invalid, the site shall show a specific message next to that field and shall not submit. |
-| P8 | The site shall show "Happy tails" (buyers' stories) only when at least one story is published. |
+| P8 | The site shall show "Happy tails" (adopters' stories) only when at least one story is published. |
 | P9 | The site shall work on phones from 360 px wide with no horizontal scrolling. |
 | P10 | The site shall show trust information: vet and vaccination records, contract and receipts, refundable reservation, personal delivery by the breeder, and the licence number (if set). |
 | P12 | The site shall show the parents (`/parents`) and published upcoming litters (`/litters`); "Reserve from this litter" shall open the enquiry form set to *reserve* with the litter named. |
@@ -33,9 +33,9 @@ Domain: `https://pawfamilyrehoming.com` (Porkbun). Every canonical link, share p
 | A2 | If 5 failed sign-ins occur from one network within 15 minutes, the system shall refuse further attempts for 15 minutes. |
 | A3 | The owner shall be able to add, edit, hide and delete kittens, including up to 8 photos, mum, dad, kitten fee and reservation fee. |
 | A4 | When the owner changes an animal's status, the public site shall reflect it on the next page load. |
-| A5 | The owner shall see enquiries with the buyer's answers and move each through: New → Chatting → Reserved → Paid in full → Delivered / Declined, recording agreed fee, deposit and date, paid-in-full date, delivery date, documents handed over (contract, vaccination record, microchip, registration, vet health check) and private notes. The balance is shown automatically. |
+| A5 | The owner shall see enquiries with the family's answers and move each through: New → Chatting → Reserved → Paid in full → Delivered / Declined, recording agreed fee, deposit and date, paid-in-full date, delivery date, documents handed over (contract, vaccination record, microchip, registration, vet health check) and private notes. The balance is shown automatically. |
 | A6 | The owner shall see contact messages and mark them replied. |
-| A7 | The owner shall create, edit and publish happy tails, and approve ones sent by buyers. |
+| A7 | The owner shall create, edit and publish happy tails, and approve ones sent by adopters. |
 | A11 | The owner shall add, edit and delete parents (name, mum or dad, breed, colour, born, about, health notes, photo) and litters (mum, dad, status, expected date, details, published). |
 | A8 | The owner shall edit site settings (business name, tagline, licence number, contact details, social links, default kitten fee, what it includes, default reservation fee, go-home age 8–20 weeks, payment info, delivery info, announcement bar, about text). |
 | A9 | The owner shall download a full backup (JSON) of all data. |
@@ -47,7 +47,7 @@ Domain: `https://pawfamilyrehoming.com` (Porkbun). Every canonical link, share p
 | F1 | Kitten pages (`/adopt/<slug>`) shall be served with that kitten's title, description, photo and canonical URL in the HTML head, so Facebook, WhatsApp and Google show a proper preview. |
 | F2 | Visitors shall be able to send a happy tail (story, pet's name, optional photo). It shall not appear publicly until the owner approves it. |
 | F3 | Visitors shall be able to join a waiting list with their wishes (type, sex, age). When a matching kitten becomes Available, each matching person shall be emailed once, with a one-click unsubscribe that deletes their details. |
-| F4 | The system shall count page and pet views anonymously (no cookies, no IP addresses, no identifiers), skip bots and visitors sending Do Not Track or Global Privacy Control, and show 30-day totals to the owner. |
+| F4 | The system shall count page and pet views anonymously (no cookies, no IP addresses, no identifiers), skip bots and visitors sending Do Not Track or Global Privacy Control, and show 7/30/90-day totals: page views, visits, where visits came from (referring site or a ?src= share link), country (from Netlify's geo data) and phone/tablet/computer. Each view is stored as its own record so simultaneous visits are never lost; finished days are rolled up. The owner's own browsing while signed in is not counted. Totals to the owner. |
 | F5 | `/sitemap.xml` shall list all public pages and listed pets, and `/robots.txt` shall point to it and exclude `/admin/` and `/api/`. |
 | F6 | A full backup shall be saved automatically every month, with the last 12 kept and downloadable from the dashboard. |
 | F7 | No card or bank payments are taken on this site. Payments are arranged directly with the breeder and only recorded in the dashboard. |
@@ -86,7 +86,7 @@ All responses are JSON: `{ ok: true, ... }` or `{ ok: false, error: "message", f
 | POST | `/api/public/waitlist` | Join the waiting list (rate limited, honeypot, consent) |
 | GET | `/api/public/waitlist/unsubscribe?id=&t=` | One-click unsubscribe (token-checked) |
 | POST | `/api/public/stories` | Send a happy tail, held for approval (3 per hour per network) |
-| POST | `/api/public/hit` | Anonymous page-view count (bots ignored) |
+| POST | `/api/public/hit` | Anonymous page view; first page of a visit adds source, country, device (bots and the signed-in owner ignored) |
 
 Other functions: `share.mjs` serves `/adopt/<slug>` with per-kitten preview tags; `seo.mjs` serves `/sitemap.xml` and `/robots.txt`; `backup.mjs` is a monthly scheduled function.
 
@@ -118,7 +118,7 @@ Other functions: `share.mjs` serves `/adopt/<slug>` with per-kitten preview tags
 | GET, PUT | `/api/admin/settings` | Read / save settings |
 | GET | `/api/admin/export` | Full JSON backup |
 | GET, DELETE | `/api/admin/waitlist[/<id>]` | Waiting list (tokens never returned) / remove |
-| GET | `/api/admin/stats?days=30` | Visit counts, top pages and kittens |
+| GET | `/api/admin/stats?days=7\|30\|90` | Page views, visits, sources, countries, devices, top pages and kittens |
 | GET, POST | `/api/admin/backups[/<date>]` | List, save now, download a monthly backup |
 | GET, PUT | `/api/admin/security` | Change sign-in email and password |
 

@@ -595,3 +595,21 @@ fieldset.radios legend { font-size: 14.5px; font-weight: 600; font-family: var(-
 
 /* Settings: custom currency box under the currency picker */
 #currencyOtherWrap { margin-top: 14px; }
+
+/* Visitors: sources, countries, devices */
+.stats-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 20px; }
+.stats-2 > .box { min-width: 0; }
+.share-list li .grow { flex: 1; min-width: 0; }
+.share-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.share-top .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.share-top .s { white-space: nowrap; flex: none; }
+.meter { display: block; width: 100%; height: 6px; margin-top: 8px; }
+.pad-x { padding: 0 24px 20px; margin: 0; }
+/* Share links dialog */
+.copy-row { display: flex; gap: 8px; align-items: center; }
+.copy-row input { flex: 1; min-width: 0; font-size: 14px; }
+@media (max-width: 760px) {
+  .stats-2 { grid-template-columns: 1fr; }
+  .pad-x { padding: 0 16px 16px; }
+}
+.share-fields { display: grid; gap: 16px; }

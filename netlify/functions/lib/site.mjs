@@ -21,7 +21,7 @@ export const DEFAULT_SETTINGS = {
   currency: "£", defaultFee: null, defaultReservationFee: null, goHomeWeeks: 13,
   feeIncludes: "Vet health check, vaccinations, microchip, flea and worm treatment, ownership documents and a starter pack.",
   deliveryInfo: "Every kitten is delivered personally by the breeder, together with all ownership documents and records.",
-  paymentInfo: "A deposit or full payment is due before delivery. You receive a written receipt for every payment and a sales contract.",
+  paymentInfo: "A deposit or full payment is due before delivery. You receive a written receipt for every payment and an adoption contract.",
   announcement: "",
   aboutText: "",
 };

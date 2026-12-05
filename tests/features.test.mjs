@@ -101,16 +101,67 @@ test("happy tails: public submissions wait for approval, then publish", async ()
   assert.equal((await call("POST", "/api/public/stories", { name: "Spam", email: "s@example.com", animalName: "X", title: "Spam", body: "spam spam spam spam spam", consent: true }, { ip })).status, 429);
 });
 
-test("stats: anonymous counts, bots ignored, junk paths ignored", async () => {
-  const hit = (path, ua = "Mozilla/5.0") => api(new Request(BASE + "/api/public/hit", { method: "POST", headers: { "content-type": "application/json", "user-agent": ua }, body: JSON.stringify({ path }) }), {});
-  for (const p of ["/", "/", "/adopt", `/adopt/${bluebell.slug}`, `/adopt/${bluebell.slug}`]) assert.equal((await hit(p)).status, 204);
-  await hit("/", "facebookexternalhit/1.1"); await hit("/<script>"); await hit("https://evil.example/");
+test("stats: exact anonymous counts, sources, countries, devices; bots, junk and the owner ignored", async () => {
+  const IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148";
+  const hit = (body, { ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64)", country = "", cookie: ck = "" } = {}) =>
+    api(new Request(BASE + "/api/public/hit", { method: "POST", headers: { "content-type": "application/json", "user-agent": ua, ...(ck ? { cookie: ck } : {}) }, body: JSON.stringify(body) }),
+      country ? { geo: { country: { code: country } } } : {});
+  // Three visits: from Facebook (US phone), from a WhatsApp share link (GB), typed in directly (US computer)
+  assert.equal((await hit({ path: "/", visit: true, ref: "https://l.facebook.com/l.php?u=x" }, { ua: IPHONE, country: "US" })).status, 204);
+  await hit({ path: "/adopt" }, { ua: IPHONE, country: "US" });
+  await hit({ path: `/adopt/${bluebell.slug}`, visit: true, src: "whatsapp", ref: "" }, { ua: IPHONE, country: "GB" });
+  await hit({ path: `/adopt/${bluebell.slug}`, visit: true, ref: "" }, { country: "US" });
+  // Ignored: robots, junk paths, the owner's own browsing while signed in
+  await hit({ path: "/", visit: true }, { ua: "facebookexternalhit/1.1" }); await hit({ path: "/<script>" }); await hit({ path: "https://evil.example/" });
+  await hit({ path: "/", visit: true, ref: "https://www.google.com/" }, { cookie });
+  // Simultaneous visits are all counted (no lost updates)
+  await Promise.all(Array.from({ length: 20 }, () => hit({ path: "/faq" })));
   const st = (await call("GET", "/api/admin/stats?days=7", undefined, { auth: true })).body;
-  assert.equal(st.total, 5);
+  assert.equal(st.total, 24, "4 pages + 20 simultaneous FAQ views");
+  assert.equal(st.visits, 3);
   assert.equal(st.days.length, 7);
   assert.deepEqual(st.topPets[0], { key: "Bluebell", views: 2 });
-  assert.equal(st.topPages.find(p => p.key === "/").views, 2);
+  assert.equal(st.topPages.find(p => p.key === "/faq").views, 20);
+  const by = list => Object.fromEntries(list.map(r => [r.key, r.views]));
+  assert.deepEqual(by(st.sources), { facebook: 1, whatsapp: 1, direct: 1 });
+  assert.deepEqual(by(st.countries), { US: 2, GB: 1 });
+  assert.deepEqual(by(st.devices), { phone: 2, computer: 1 });
   assert.equal((await call("GET", "/api/admin/stats")).status, 403, "stats are private");
+});
+
+test("stats: finished days are rolled up once (older page-only totals kept) and their hit records removed", async () => {
+  const { getStores } = await import("../netlify/functions/lib/store.mjs");
+  const { data } = await getStores();
+  const day = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
+  await data.setJSON(`stats/${day}`, { date: day, total: 5, pages: { "/": 5 }, pets: {} });          // a day counted the old way
+  await data.setJSON(`hits/${day}/a1`, { p: "/", pet: "", v: 1, s: "instagram", c: "CA", d: "tablet" });
+  await data.setJSON(`hits/${day}/a2`, { p: "/about", pet: "" });
+  const st = (await call("GET", "/api/admin/stats?days=7", undefined, { auth: true })).body;
+  const d = st.days.find(x => x.date === day);
+  assert.deepEqual(d, { date: day, views: 7, visits: 1 });
+  assert.ok(st.sources.some(r => r.key === "instagram"));
+  const saved = await data.getJSON(`stats/${day}`);
+  assert.equal(saved.final, true); assert.equal(saved.total, 7); assert.equal(saved.pages["/"], 6);
+  assert.deepEqual(await data.listKeys(`hits/${day}/`), [], "rolled-up hit records are removed");
+  assert.equal((await call("GET", "/api/admin/stats?days=7", undefined, { auth: true })).body.days.find(x => x.date === day).views, 7, "reading again doesn't double count");
+});
+
+test("stats: where a visit came from", async () => {
+  const { sourceOf, deviceOf } = await import("../netlify/functions/api.mjs");
+  const own = "pawfamilyrehoming.com";
+  const cases = [
+    [{ ref: "https://m.facebook.com/" }, "facebook"], [{ ref: "https://lm.facebook.com/l.php" }, "facebook"], [{ ref: "https://l.instagram.com/?u=x" }, "instagram"],
+    [{ ref: "https://www.google.co.uk/" }, "google"], [{ ref: "https://t.co/abc" }, "x"], [{ ref: "https://www.tiktok.com/@x" }, "tiktok"],
+    [{ ref: "" }, "direct"], [{ ref: "https://pawfamilyrehoming.com/adopt" }, "direct"], [{ ref: "https://pawfamilyfreehome.netlify.app/" }, "direct"],
+    [{ ref: "https://catforum.example.org/thread" }, "site:catforum.example.org"], [{ ref: "not a url" }, "direct"],
+    [{ src: "WhatsApp", ref: "https://www.google.com/" }, "whatsapp"], [{ src: "flyer" }, "link:flyer"], [{ src: "<script>" }, "direct"],
+  ];
+  for (const [input, want] of cases) assert.equal(sourceOf(input, own), want, JSON.stringify(input));
+  assert.equal(deviceOf("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0) Mobile"), "phone");
+  assert.equal(deviceOf("Mozilla/5.0 (Linux; Android 14; Pixel 8) Mobile Safari"), "phone");
+  assert.equal(deviceOf("Mozilla/5.0 (Linux; Android 14; SM-X710) Safari"), "tablet");
+  assert.equal(deviceOf("Mozilla/5.0 (iPad; CPU OS 18_0)"), "tablet");
+  assert.equal(deviceOf("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0)"), "computer");
 });
 
 test("backups: saved on demand and by the monthly schedule, listed, downloadable, without secrets", async () => {
