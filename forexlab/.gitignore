@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+# Generated trade maps and ledgers. Large, and reproducible in one command:
+#   python3 run_backtest.py --source csv --csv-dir <your M1 data> --out out
+out/*.html
+out/*_trades.csv
