@@ -243,6 +243,61 @@ single number.
 
 ---
 
+## Putting it on a chart
+
+### TradingView (where Pine runs)
+
+`out/pine/signal_projector.pine` is the one you want. It draws the trade
+**at the bar the setup confirms**, projected forward — a BUY/SELL label
+carrying score, entry, stop and target, a red box from entry down to the
+stop and a green box from entry up to the target. You decide from the
+box. Once price reaches one level or the other the box settles itself:
+solid green if the target came first, faded red if the stop did.
+
+1. Open your chart on tradingview.com, e.g. `FX:EURUSD`, 4H.
+2. **Pine Editor** at the bottom → **Open** → **New blank indicator**.
+3. Select all, paste the file, **Save**, **Add to chart**.
+4. Add `TVC:DXY` as a second symbol if the dollar filter says "no feed".
+5. Right-click the chart → **Add alert** → condition `fxlab Signal
+   Projector` → `fxlab any setup` → **Once per bar close**. Never "once
+   per bar": that fires intrabar on a candle that can still change.
+
+Set **Round-trip cost (pips)** to your own broker's spread plus
+commission plus slippage. It is the single input that most changes what
+the indicator will and will not take, because it sets the floor under
+the stop.
+
+A decision panel sits top-right: structure, dollar regime, killzone,
+best side, score against your threshold, reward:risk, and a plain
+SETUP / WAIT verdict.
+
+### heatcharting.com, gocharting.com and other platforms
+
+**Pine Script only runs on TradingView.** Those sites are different
+products with their own scripting, so there is no way to load a `.pine`
+file into them — the language is not portable, and neither is the
+drawing API the script uses.
+
+Three honest options:
+
+* Run the indicator on TradingView and trade wherever you like.
+* Export the setups and draw them on any chart that imports
+  annotations: `out/<SYM>_<TF>_trades.csv` has signal time, entry, stop
+  and target for every trade.
+* If your platform exposes a custom-indicator API, the logic in
+  `fxlab/engine.py` is the specification; porting it is a few hundred
+  lines. Tell me which API and I will write it.
+
+### Seeing it before you commit
+
+Every HTML chart has a **signal view** button. It redraws each trade as
+a box projected forward from the bar the setup fired, with the outcome
+line hidden — exactly what the Pine script shows live, on history you
+can scroll. Flip to **outcome view** to see where each one actually
+ended.
+
+---
+
 ## Known limits
 
 - One position per symbol at a time. Portfolio-level netting across the four

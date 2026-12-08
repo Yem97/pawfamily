@@ -13,7 +13,24 @@ Two different artifacts, for two different jobs:
     lines, so the ledger is emitted in chunks of `per_file`.
 """
 from __future__ import annotations
+from pathlib import Path
+
 import pandas as pd
+
+_PINE_DIR = Path(__file__).resolve().parent / "pine"
+
+
+def signal_projector_source() -> str:
+    """The forward-projecting signal indicator.
+
+    Unlike `indicator_source`, which annotates structure, this one draws
+    the TRADE at the moment the setup confirms: a BUY/SELL label, a red
+    box from entry to stop and a green box from entry to target,
+    projected forward. It then settles each box itself once price
+    reaches one level or the other, so the chart shows both what you
+    were offered and what happened to it.
+    """
+    return (_PINE_DIR / "signal_projector.pine").read_text(encoding="utf-8")
 
 PINE_MAX_BOXES = 500
 BOXES_PER_TRADE = 2

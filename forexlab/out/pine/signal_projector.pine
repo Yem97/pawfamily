@@ -1,0 +1,406 @@
+//@version=6
+// ===================================================================
+//  fxlab Signal Projector
+//
+//  Draws the trade BEFORE it happens. On the bar a setup confirms it
+//  prints a BUY/SELL label and projects the position forward: a red
+//  box from entry down to the stop, a green box from entry up to the
+//  target. You decide from the box, not from hindsight.
+//
+//  Non-repainting by construction:
+//    * swings come from ta.pivothigh/low, which are only known pivL
+//      bars after the fact, so a level can never be used before it
+//      existed
+//    * every signal is gated on barstate.isconfirmed, so a box appears
+//      at a CLOSED bar and never flickers in and out intrabar
+//    * the dollar filter is read at the chart's own timeframe
+//
+//  Once live, the box tracks itself: it turns solid green if the
+//  target is reached, faded red if the stop goes first, and stops
+//  extending either way.
+// ===================================================================
+indicator("fxlab Signal Projector", overlay = true,
+     max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+// ----------------------------- inputs ------------------------------
+gS = "Signal"
+pivL     = input.int(2,    "Pivot strength (bars each side)", minval = 1, maxval = 10, group = gS)
+atrLen   = input.int(14,   "ATR length",            minval = 2,   group = gS)
+minScore = input.float(5.0,"Minimum confluence score", step = 0.5, group = gS)
+minRR    = input.float(1.3,"Minimum reward : risk",  step = 0.1,  group = gS)
+projBars = input.int(40,   "Project the box forward (bars)", minval = 5, group = gS)
+oneLive  = input.bool(true,"Only one live setup at a time",   group = gS)
+maxKeep  = input.int(60,   "Setups kept on the chart", minval = 5, maxval = 220, group = gS,
+   tooltip = "Each setup costs two boxes and Pine allows 500 in total, " +
+             "with 40 reserved here for zones. Keep this under 220.")
+
+gR = "Risk"
+costPips = input.float(1.9, "Round-trip cost (pips)", step = 0.1, group = gR,
+   tooltip = "Spread + commission + slippage, both sides. EURUSD on a " +
+             "retail ECN is about 1.9. Check YOUR broker.")
+costMult = input.float(8.0, "Minimum stop = cost x", step = 0.5, group = gR,
+   tooltip = "A stop smaller than a few round trips cannot pay, whatever " +
+             "the signal quality. This is what stops the indicator firing " +
+             "3-pip scalps that are arithmetically dead on arrival.")
+slBufATR = input.float(0.25,"Stop buffer beyond structure (ATR)", step = 0.05, group = gR)
+slMinATR = input.float(0.6, "Floor on stop (ATR)",  step = 0.1, group = gR)
+slMaxATR = input.float(3.5, "Cap on stop (ATR)",    step = 0.1, group = gR)
+pipIn    = input.float(0.0, "Pip size (0 = auto)",  step = 0.00001, group = gR)
+
+gF = "Filters"
+useKZ    = input.bool(true,  "Require a killzone",        group = gF)
+useDXY   = input.bool(true,  "Require dollar agreement",  group = gF)
+dxySym   = input.symbol("TVC:DXY", "Dollar index",        group = gF)
+rocLen   = input.int(24,     "Dollar momentum length", minval = 2, group = gF)
+usdSide  = input.string("auto", "USD leg", options = ["auto", "quote", "base", "none"], group = gF)
+blockRol = input.bool(true,  "Block the 17:00 New York rollover hour", group = gF)
+
+gV = "Display"
+showZones = input.bool(true, "Order blocks and fair-value gaps", group = gV)
+showKZbg  = input.bool(true, "Shade killzones",                  group = gV)
+showPanel = input.bool(true, "Decision panel",                   group = gV)
+
+// ----------------------------- basics ------------------------------
+pip = pipIn > 0 ? pipIn : syminfo.mintick * 10
+atr = ta.atr(atrLen)
+rng = high - low
+bodyAbs = math.abs(close - open)
+closePos = rng > 0 ? (close - low) / rng : 0.5
+dispUp = bodyAbs > 1.6 * atr and close > open and closePos > 0.66
+dispDn = bodyAbs > 1.6 * atr and close < open and closePos < 0.34
+isDoji = rng > 0 and bodyAbs / rng <= 0.25
+
+// --- confirmed swings. ta.pivothigh returns the pivot pivL bars late,
+// which is exactly the no-look-ahead behaviour we want.
+ph = ta.pivothigh(high, pivL, pivL)
+pl = ta.pivotlow(low,  pivL, pivL)
+var float swHigh = na
+var float swLow  = na
+if not na(ph)
+    swHigh := ph
+if not na(pl)
+    swLow := pl
+
+// --- structure. A break is a CLOSE through the level. A wick through
+// it that closes back inside is a sweep, which is the opposite signal.
+var int trend = 0
+brokeUp = not na(swHigh) and close > swHigh
+brokeDn = not na(swLow)  and close < swLow
+upOnly  = brokeUp and not brokeDn
+dnOnly  = brokeDn and not brokeUp
+chochUp = upOnly and trend == -1
+chochDn = dnOnly and trend ==  1
+if upOnly
+    trend := 1
+if dnOnly
+    trend := -1
+sweepHi = not na(swHigh) and high > swHigh and close < swHigh
+sweepLo = not na(swLow)  and low  < swLow  and close > swLow
+
+// --- live leg, for premium / discount
+var float legHi = na
+var float legLo = na
+if upOnly
+    legLo := swLow
+    legHi := high
+if dnOnly
+    legHi := swHigh
+    legLo := low
+if trend == 1
+    legHi := na(legHi) ? high : math.max(legHi, high)
+if trend == -1
+    legLo := na(legLo) ? low : math.min(legLo, low)
+legRange = legHi - legLo
+posInLeg = legRange > 0 ? (close - legLo) / legRange : 0.5
+inDiscount = posInLeg < 0.45
+inPremium  = posInLeg > 0.55
+
+// --- killzones in exchange local time, so they hold through DST
+lonH = hour(time, "Europe/London")
+nyH  = hour(time, "America/New_York")
+tkH  = hour(time, "Asia/Tokyo")
+inKZ = (lonH >= 7 and lonH < 10) or (nyH >= 8 and nyH < 11) or (nyH >= 13 and nyH < 16) or (tkH >= 9 and tkH < 11)
+rollover = nyH == 17
+bgcolor(showKZbg and inKZ      ? color.new(color.blue, 94) : na, title = "Killzone")
+bgcolor(showKZbg and rollover  ? color.new(color.red,  92) : na, title = "Rollover")
+
+// --- dollar filter. A missing or stale feed must read as "unclear",
+// never as agreement.
+dxy    = request.security(dxySym, timeframe.period, close)
+dxyOk  = not na(dxy) and not na(dxy[rocLen]) and dxy > 0 and dxy[rocLen] > 0
+dxyRoc = dxyOk ? 1e4 * (math.log(dxy) - math.log(dxy[rocLen])) : 0.0
+dxyBias = dxyRoc > 8 ? 1 : (dxyRoc < -8 ? -1 : 0)
+autoSide = (str.endswith(syminfo.ticker, "USD") ? "quote" : (str.startswith(syminfo.ticker, "USD") ? "base" : "none"))
+sideSel = usdSide == "auto" ? autoSide : usdSide
+noGate  = sideSel == "none" or not useDXY or not dxyOk
+okLong  = noGate ? true : (sideSel == "quote" ? dxyBias <= 0 : dxyBias >= 0)
+okShort = noGate ? true : (sideSel == "quote" ? dxyBias >= 0 : dxyBias <= 0)
+
+// --- order blocks and fair-value gaps, tracked as simple levels.
+// The most recent live zone each side is all a signal needs, and it
+// keeps the script well clear of Pine's object limits.
+var float demLo = na
+var float demHi = na
+var float supLo = na
+var float supHi = na
+
+// Zone drawings share Pine's 500-object budget with the setup boxes. If
+// they are never cleaned up, Pine starts garbage-collecting the OLDEST
+// objects, which are the setups you actually want to keep. So zones get
+// their own small ring buffer.
+var array<box> zBoxes = array.new<box>()
+maxZones = 40
+pushZone(box b) =>
+    array.push(zBoxes, b)
+    if array.size(zBoxes) > maxZones
+        box.delete(array.shift(zBoxes))
+
+lastDownIdx() =>
+    int r = na
+    for k = 1 to 12
+        if close[k] < open[k]
+            r := k
+            break
+    r
+lastUpIdx() =>
+    int r = na
+    for k = 1 to 12
+        if close[k] > open[k]
+            r := k
+            break
+    r
+
+if upOnly
+    k = lastDownIdx()
+    if not na(k)
+        demLo := low[k]
+        demHi := math.max(open[k], close[k])
+        if showZones
+            pushZone(box.new(bar_index - k, demHi, bar_index + 2, demLo,
+               bgcolor = color.new(color.teal, 86),
+               border_color = color.new(color.teal, 45), border_width = 1))
+if dnOnly
+    k = lastUpIdx()
+    if not na(k)
+        supLo := math.min(open[k], close[k])
+        supHi := high[k]
+        if showZones
+            pushZone(box.new(bar_index - k, supHi, bar_index + 2, supLo,
+               bgcolor = color.new(color.maroon, 86),
+               border_color = color.new(color.maroon, 45), border_width = 1))
+
+// fair-value gap: a genuine three-bar void, stamped on bar 3
+fvgUp = high[2] < low  and (low - high[2]) > 0.08 * atr
+fvgDn = low[2]  > high and (low[2] - high) > 0.08 * atr
+if fvgUp
+    if na(demHi) or low > demHi
+        demLo := high[2]
+        demHi := low
+    if showZones
+        pushZone(box.new(bar_index - 2, low, bar_index + 2, high[2],
+           bgcolor = color.new(color.teal, 92), border_color = color.new(color.teal, 70),
+           border_width = 1, border_style = line.style_dotted))
+if fvgDn
+    if na(supLo) or high < supLo
+        supLo := high
+        supHi := low[2]
+    if showZones
+        pushZone(box.new(bar_index - 2, low[2], bar_index + 2, high,
+           bgcolor = color.new(color.maroon, 92), border_color = color.new(color.maroon, 70),
+           border_width = 1, border_style = line.style_dotted))
+
+// a zone dies once price closes decisively through it
+if not na(demLo) and close < demLo - 0.15 * atr
+    demLo := na
+    demHi := na
+if not na(supHi) and close > supHi + 0.15 * atr
+    supLo := na
+    supHi := na
+
+inDemand = not na(demHi) and low  <= demHi and close > demLo
+inSupply = not na(supLo) and high >= supLo and close < supHi
+
+// ----------------------------- scoring -----------------------------
+// Weights mirror the Python engine exactly, so what you see on the
+// chart is what was backtested.
+scoreL = ((trend == 1 ? 2.0 : (trend == -1 ? -2.0 : 0.0)) + (okLong ? 1.5 : -1.5) + (inKZ ? 1.0 : 0.0) + (inDiscount ? 1.5 : -0.75) + (inDemand ? 1.0 : 0.0) + (dispUp ? 1.0 : 0.0) + (sweepLo ? 1.0 : 0.0) + (chochUp ? 0.6 : 0.0))
+scoreS = ((trend == -1 ? 2.0 : (trend == 1 ? -2.0 : 0.0)) + (okShort ? 1.5 : -1.5) + (inKZ ? 1.0 : 0.0) + (inPremium ? 1.5 : -0.75) + (inSupply ? 1.0 : 0.0) + (dispDn ? 1.0 : 0.0) + (sweepHi ? 1.0 : 0.0) + (chochDn ? 0.6 : 0.0))
+
+// ----------------------------- the trade ---------------------------
+minStop = costMult * costPips * pip      // a stop must out-earn the spread
+
+stopFor(bool isLong) =>
+    float raw = na
+    if isLong
+        raw := math.min(low, nz(demLo, low)) - slBufATR * atr
+    else
+        raw := math.max(high, nz(supHi, high)) + slBufATR * atr
+    d = math.abs(close - raw)
+    lo = math.max(slMinATR * atr, minStop)
+    hi = math.max(slMaxATR * atr, lo)
+    d := math.max(lo, math.min(hi, d))
+    isLong ? close - d : close + d
+
+// prior session levels are where stops rest; D1 with no lookahead
+pdh = request.security(syminfo.tickerid, "D", high[1], lookahead = barmerge.lookahead_off)
+pdl = request.security(syminfo.tickerid, "D", low[1],  lookahead = barmerge.lookahead_off)
+
+// nearest liquidity that actually pays the minimum R:R
+targetFor(bool isLong, float entry, float dist) =>
+    need = minRR * dist
+    float best = na
+    if isLong
+        for i = 0 to 2
+            lvl = i == 0 ? swHigh : (i == 1 ? pdh : legHi)
+            if not na(lvl) and (lvl - entry) >= need and (na(best) or lvl < best)
+                best := lvl
+    else
+        for i = 0 to 2
+            lvl = i == 0 ? swLow : (i == 1 ? pdl : legLo)
+            if not na(lvl) and (entry - lvl) >= need and (na(best) or lvl > best)
+                best := lvl
+    na(best) ? (isLong ? entry + 2.0 * dist : entry - 2.0 * dist) : best
+
+slL = stopFor(true)
+slS = stopFor(false)
+riskL = close - slL
+riskS = slS - close
+tpL = targetFor(true,  close, riskL)
+tpS = targetFor(false, close, riskS)
+rrL = riskL > 0 ? (tpL - close) / riskL : 0.0
+rrS = riskS > 0 ? (close - tpS) / riskS : 0.0
+
+// ------------------------- live setup tracking ---------------------
+var array<float> aEntry = array.new<float>()
+var array<float> aSL    = array.new<float>()
+var array<float> aTP    = array.new<float>()
+var array<int>   aSide  = array.new<int>()
+var array<int>   aState = array.new<int>()   // 0 live, 1 target, -1 stopped
+var array<box>   aRisk  = array.new<box>()
+var array<box>   aRew   = array.new<box>()
+var array<label> aLab   = array.new<label>()
+
+liveCount() =>
+    int n = 0
+    if array.size(aState) > 0
+        for i = 0 to array.size(aState) - 1
+            if array.get(aState, i) == 0
+                n += 1
+    n
+
+okBase = barstate.isconfirmed and not isDoji and (not blockRol or not rollover) and (not useKZ or inKZ) and not na(atr) and atr > 0
+roomFor = not oneLive or liveCount() == 0
+longSig  = okBase and roomFor and scoreL >= minScore and rrL >= minRR and riskL > 0
+shortSig = okBase and roomFor and scoreS >= minScore and rrS >= minRR and riskS > 0
+// never both on one bar: take the stronger
+takeL = longSig  and (not shortSig or scoreL >= scoreS)
+takeS = shortSig and (not longSig  or scoreS >  scoreL)
+
+openSetup(int side, float entry, float sl, float tp, float sc, float rr) =>
+    rew = box.new(bar_index, tp, bar_index + projBars, entry,
+             bgcolor = color.new(color.teal, 82),
+             border_color = color.new(color.teal, 40), border_width = 1)
+    rsk = box.new(bar_index, entry, bar_index + projBars, sl,
+             bgcolor = color.new(color.maroon, 82),
+             border_color = color.new(color.maroon, 40), border_width = 1)
+    txt = ((side > 0 ? "BUY  " : "SELL  ") + str.tostring(rr, "#.0") + "R" + "\nscore " + str.tostring(sc, "#.0") + "\nentry " + str.tostring(math.round_to_mintick(entry)) + "\nstop  " + str.tostring(math.round_to_mintick(sl)) + "\ntgt   " + str.tostring(math.round_to_mintick(tp)))
+    lab = label.new(bar_index, side > 0 ? sl : tp, txt,
+             style = side > 0 ? label.style_label_up : label.style_label_down,
+             color = color.new(side > 0 ? color.teal : color.maroon, 10),
+             textcolor = color.white, size = size.small, textalign = text.align_left)
+    array.push(aEntry, entry)
+    array.push(aSL, sl)
+    array.push(aTP, tp)
+    array.push(aSide, side)
+    array.push(aState, 0)
+    array.push(aRew, rew)
+    array.push(aRisk, rsk)
+    array.push(aLab, lab)
+    if array.size(aState) > maxKeep
+        box.delete(array.shift(aRew))
+        box.delete(array.shift(aRisk))
+        label.delete(array.shift(aLab))
+        array.shift(aEntry)
+        array.shift(aSL)
+        array.shift(aTP)
+        array.shift(aSide)
+        array.shift(aState)
+
+if takeL
+    openSetup(1, close, slL, tpL, scoreL, rrL)
+if takeS
+    openSetup(-1, close, slS, tpS, scoreS, rrS)
+
+// settle live setups: extend them, then mark the outcome
+if array.size(aState) > 0
+    for i = 0 to array.size(aState) - 1
+        if array.get(aState, i) == 0
+            sd = array.get(aSide, i)
+            sl = array.get(aSL, i)
+            tp = array.get(aTP, i)
+            hitSL = sd > 0 ? low <= sl : high >= sl
+            hitTP = sd > 0 ? high >= tp : low <= tp
+            rw = array.get(aRew, i)
+            rk = array.get(aRisk, i)
+            if hitSL and not hitTP
+                array.set(aState, i, -1)
+                box.set_right(rw, bar_index)
+                box.set_right(rk, bar_index)
+                box.set_bgcolor(rw, color.new(color.gray, 94))
+                box.set_bgcolor(rk, color.new(color.red, 72))
+            else if hitTP
+                array.set(aState, i, 1)
+                box.set_right(rw, bar_index)
+                box.set_right(rk, bar_index)
+                box.set_bgcolor(rw, color.new(color.lime, 70))
+                box.set_bgcolor(rk, color.new(color.gray, 94))
+            else
+                box.set_right(rw, bar_index + projBars)
+                box.set_right(rk, bar_index + projBars)
+
+// ----------------------------- panel -------------------------------
+if showPanel and barstate.islast
+    var table t = table.new(position.top_right, 2, 8,
+         border_width = 1, frame_width = 1, frame_color = color.gray)
+    bias = trend == 1 ? "BULL" : trend == -1 ? "BEAR" : "none"
+    dol  = not dxyOk ? "no feed" : (dxyBias == 1 ? "USD up" : (dxyBias == -1 ? "USD down" : "unclear"))
+    best = scoreL >= scoreS ? scoreL : scoreS
+    dir  = scoreL >= scoreS ? "long" : "short"
+    rr   = scoreL >= scoreS ? rrL : rrS
+    ready = best >= minScore and rr >= minRR and (not useKZ or inKZ) and not (blockRol and rollover)
+    table.cell(t, 0, 0, "fxlab", text_color = color.white, bgcolor = color.new(color.blue, 30))
+    table.cell(t, 1, 0, syminfo.ticker + " " + timeframe.period,
+         text_color = color.white, bgcolor = color.new(color.blue, 30))
+    table.cell(t, 0, 1, "structure", text_color = color.gray)
+    table.cell(t, 1, 1, bias, text_color = color.white)
+    table.cell(t, 0, 2, "dollar",    text_color = color.gray)
+    table.cell(t, 1, 2, dol, text_color = color.white)
+    table.cell(t, 0, 3, "killzone",  text_color = color.gray)
+    table.cell(t, 1, 3, inKZ ? "yes" : "no",
+         text_color = inKZ ? color.lime : color.gray)
+    table.cell(t, 0, 4, "best side", text_color = color.gray)
+    table.cell(t, 1, 4, dir, text_color = color.white)
+    table.cell(t, 0, 5, "score",     text_color = color.gray)
+    table.cell(t, 1, 5, str.tostring(best, "#.0") + " / " + str.tostring(minScore, "#.0"),
+         text_color = best >= minScore ? color.lime : color.orange)
+    table.cell(t, 0, 6, "reward:risk", text_color = color.gray)
+    table.cell(t, 1, 6, str.tostring(rr, "#.00"),
+         text_color = rr >= minRR ? color.lime : color.orange)
+    table.cell(t, 0, 7, "verdict", text_color = color.gray)
+    table.cell(t, 1, 7, ready ? "SETUP" : "WAIT",
+         text_color = color.white,
+         bgcolor = ready ? color.new(color.green, 25) : color.new(color.gray, 60))
+
+plot(swHigh, "Swing high", color.new(color.gray, 60), 1, plot.style_linebr)
+plot(swLow,  "Swing low",  color.new(color.gray, 60), 1, plot.style_linebr)
+plotshape(sweepHi, "Sweep high", shape.xcross, location.abovebar,
+     color.new(color.orange, 0), size = size.tiny)
+plotshape(sweepLo, "Sweep low",  shape.xcross, location.belowbar,
+     color.new(color.orange, 0), size = size.tiny)
+
+alertcondition(takeL, "fxlab BUY setup",
+     "fxlab BUY {{ticker}} {{interval}} - entry {{close}}")
+alertcondition(takeS, "fxlab SELL setup",
+     "fxlab SELL {{ticker}} {{interval}} - entry {{close}}")
+alertcondition(takeL or takeS, "fxlab any setup",
+     "fxlab setup on {{ticker}} {{interval}} - entry {{close}}")

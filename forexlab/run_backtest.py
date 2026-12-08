@@ -12,7 +12,9 @@ What it produces in --out:
     index.html              league table, links to every chart
     <SYM>_<TF>.html         the trade map: every trade as a position box
     <SYM>_<TF>_trades.csv   the full ledger, one row per trade
-    pine/indicator.pine     the live indicator for your charting platform
+    pine/signal_projector.pine  the live indicator: draws each setup
+                            forward from the bar it fires on
+    pine/indicator.pine     structure/zone annotation only
     pine/<SYM>_<TF>_N.pine  overlays that redraw these exact trades
     report.txt              full metrics, walk-forward, per-setup breakdown
     summary.csv             one row per symbol/timeframe
@@ -273,6 +275,8 @@ def main():
 
     (out / "pine" / "indicator.pine").write_text(
         export_pine.indicator_source(a.min_score))
+    (out / "pine" / "signal_projector.pine").write_text(
+        export_pine.signal_projector_source())
 
     # Rebuild the league table from EVERY cell on disk, not just the ones
     # this invocation produced, so a targeted rerun merges instead of

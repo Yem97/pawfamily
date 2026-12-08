@@ -151,6 +151,7 @@ border-bottom:1px solid #21262d}
 <button id=bAll class=on>all</button><button id=bWin>wins</button>
 <button id=bLoss>losses</button><button id=bLong>long</button>
 <button id=bShort>short</button><button id=bFit>fit all</button>
+<button id=bView>signal view</button>
 </div>
 <div id=list></div>
 <div id=hint>wheel = zoom &middot; drag = pan &middot; click a trade to centre
@@ -161,6 +162,11 @@ const BARS=__BARS__, TRADES=__TRADES__, STATS=__STATS__;
 const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
 const tip=document.getElementById('tip');
 let i0=0,i1=BARS.length,sel=-1,filter='all',dpr=1;
+// 'outcome' spans entry to exit, which is hindsight. 'signal' projects a
+// fixed horizon forward from the bar the setup fired and hides the
+// result: what you could actually see at the time. HORIZON matches the
+// Pine script's projBars default.
+let view='outcome'; const HORIZON=40;
 
 // timestamp -> nearest bar index (bars are sorted)
 function tToI(t){let lo=0,hi=BARS.length-1;while(lo<hi){const m=(lo+hi)>>1;
@@ -183,7 +189,8 @@ function geom(){const W=cv.width/dpr,H=cv.height/dpr;
  const t0=BARS[Math.max(0,Math.min(BARS.length-1,i0))][0],
        t1=BARS[Math.max(0,Math.min(BARS.length-1,i1-1))][0];
  for(const t of visible()){ if(t.to<t0||t.ti>t1)continue;
-   lo=Math.min(lo,t.sl,t.tp,t.pi,t.po); hi=Math.max(hi,t.sl,t.tp,t.pi,t.po);}
+   lo=Math.min(lo,t.sl,t.tp,t.pi); hi=Math.max(hi,t.sl,t.tp,t.pi);
+   if(view!=='signal'){lo=Math.min(lo,t.po); hi=Math.max(hi,t.po);}}
  if(!isFinite(lo)){lo=0;hi=1;}
  const pad=(hi-lo)*0.06||1e-6; lo-=pad;hi+=pad;
  return {W,H,cw,lo,hi,
@@ -226,7 +233,8 @@ function draw(){const g=geom();ctx.setTransform(dpr,0,0,dpr,0,0);
  // trades
  const vis=visible();
  for(let k=0;k<vis.length;k++){const t=vis[k];
-  const xa=g.x(tToI(t.ti)),xb=g.x(tToI(t.to));
+  const ia=tToI(t.ti);
+  const xa=g.x(ia),xb=g.x(view==='signal'?ia+HORIZON:tToI(t.to));
   if(xb<-40||xa>g.W-PADR+40)continue;
   const w=Math.max(2,xb-xa),isSel=(sel>=0&&vis[sel]===t);
   const yE=g.y(t.pi),yS=g.y(t.sl),yT=g.y(t.tp);
@@ -238,9 +246,10 @@ function draw(){const g=geom();ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.strokeRect(xa,Math.min(yE,yT),w,Math.abs(yT-yE));
   ctx.strokeStyle=isSel?'#e6edf3':'#f8514970';
   ctx.strokeRect(xa,Math.min(yE,yS),w,Math.abs(yS-yE));
-  // realised path
-  ctx.strokeStyle=t.r>0?'#56d364':'#ff7b72';ctx.lineWidth=isSel?2.5:1.6;
-  ctx.beginPath();ctx.moveTo(xa,yE);ctx.lineTo(xb,g.y(t.po));ctx.stroke();
+  // realised path: hindsight, so signal view leaves it out
+  if(view!=='signal'){
+   ctx.strokeStyle=t.r>0?'#56d364':'#ff7b72';ctx.lineWidth=isSel?2.5:1.6;
+   ctx.beginPath();ctx.moveTo(xa,yE);ctx.lineTo(xb,g.y(t.po));ctx.stroke();}
   // direction marker
   ctx.fillStyle=t.sd>0?'#3fb950':'#f85149';ctx.beginPath();
   const yy=yE,s=4;
@@ -322,6 +331,11 @@ for(const [id,v] of Object.entries(btns))document.getElementById(id).onclick=()=
   document.getElementById(k).classList.toggle('on',k===id));
  stats();list();fit();};
 document.getElementById('bFit').onclick=fit;
+document.getElementById('bView').onclick=function(){
+ view = view==='outcome' ? 'signal' : 'outcome';
+ this.classList.toggle('on', view==='signal');
+ this.textContent = view==='signal' ? 'signal view' : 'outcome view';
+ draw();};
 window.addEventListener('resize',resize);
 stats();list();resize();fit();
 </script></body></html>"""
