@@ -34,6 +34,16 @@ def size_for_risk(inst: Instrument, price: float, stop_pips: float,
 @dataclass
 class RiskConfig:
     risk_pct: float = 0.5              # % of equity risked per trade
+    # Research default: risk a constant fraction of the STARTING equity,
+    # not of the running balance. Compounding makes position size depend
+    # on the equity path, which (a) makes every statistic depend on the
+    # order the trades happened to arrive in and (b) can drive size to
+    # zero after a bad run, silently truncating the sample - which is
+    # exactly what it did here before this was fixed. R-multiples are
+    # unaffected either way; set compound=True only to model a live
+    # account's growth.
+    compound: bool = False
+    ruin_pct: float = 90.0             # stop and flag if equity falls this far
     max_concurrent: int = 4
     max_per_symbol: int = 1
     max_correlated_risk_pct: float = 1.5   # total risk across dollar-aligned trades

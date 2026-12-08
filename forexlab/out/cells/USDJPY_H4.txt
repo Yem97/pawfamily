@@ -1,0 +1,134 @@
+== USDJPY H4 ==
+  trades                   1308
+  trades_per_year          87.5
+  years                    14.94
+  win_rate_pct             66.44
+  expectancy_R             0.2399
+  expectancy_pips          11.71
+  total_R                  313.8
+  profit_factor            1.669
+  payoff_ratio             0.843
+  avg_win_R                0.901
+  avg_loss_R               -1.068
+  sqn                      8.48
+  sharpe_per_trade         0.234
+  max_dd_R                 -21.03
+  max_dd_pct               -5.28
+  return_pct               155.77
+  cagr_pct                 6.49
+  longest_loss_streak      7
+  cost_pips_per_trade      1.58
+  mae_median_pips          16.7
+  mfe_median_pips          34.9
+  avg_bars_held            10.5
+  mc_total_R_p05           252.7
+  mc_total_R_p50           313.9
+  mc_total_R_p95           374.2
+  mc_prob_profitable       1.0
+  mc_max_dd_R_p95          -16.6
+
+  -- by setup --
+                trades  win%  exp_R  total_R  avg_bars
+setup                                                 
+OB_RECLAIM         747  71.8  0.359    268.0      10.4
+JUDAS_BREAK        224  61.2  0.114     25.5       9.5
+BROOKS_H2           24  79.2  0.531     12.8       7.3
+WYCKOFF_LPS         48  60.4  0.193      9.3      24.9
+BROOKS_L2           21  61.9  0.035      0.7       6.9
+DOW_PULLBACK         3  33.3 -0.284     -0.9      39.3
+SWEEP_REVERSAL     241  55.6 -0.006     -1.6       9.3
+
+  -- by session --
+           trades  win%  exp_R  total_R  avg_bars
+session                                          
+ny            332  73.2  0.417    138.3      12.1
+london_ny     416  64.7  0.227     94.2      12.5
+london        296  64.5  0.139     41.3       7.8
+asia          252  63.5  0.149     37.5       8.6
+offhours       12  50.0  0.206      2.5       6.3
+
+  -- by exit --
+             trades   win%  exp_R  total_R  avg_bars
+exit_reason                                         
+tp2             471  100.0  1.322    622.9      16.3
+be              403   98.5  0.391    157.5       8.4
+end_of_data       1  100.0  0.594      0.6       6.0
+sl              433    0.0 -1.079   -467.2       6.1
+
+  -- cost sensitivity --
+ extra_cost_pips  expectancy_R  total_R  win_rate_pct
+             0.0        0.2399    313.8          66.4
+             0.5        0.2209    289.0          66.1
+             1.0        0.2020    264.2          66.0
+             2.0        0.1640    214.5          65.6
+
+  -- anchored walk-forward (threshold chosen on prior data only) --
+ fold   train_to    test_to  chosen_min_score  train_exp_R  oos_trades  oos_exp_R
+    1 2012-07-08 2015-01-06               7.0        0.304         135      0.435
+    2 2015-01-06 2017-07-06               7.0        0.371         138      0.243
+    3 2017-07-06 2020-01-04               7.0        0.327         170      0.142
+    4 2020-01-04 2022-07-03               7.0        0.271         147      0.209
+    5 2022-07-03 2024-12-31               7.0        0.259         129      0.448
+
+== USDJPY H4 - OUT OF SAMPLE ONLY ==
+  trades                   719
+  trades_per_year          57.6
+  years                    12.48
+  win_rate_pct             67.04
+  expectancy_R             0.2849
+  expectancy_pips          10.81
+  total_R                  204.85
+  profit_factor            1.827
+  payoff_ratio             0.899
+  avg_win_R                0.939
+  avg_loss_R               -1.045
+  sqn                      7.41
+  sharpe_per_trade         0.276
+  max_dd_R                 -9.15
+  max_dd_pct               -2.89
+  return_pct               101.77
+  cagr_pct                 5.79
+  longest_loss_streak      6
+  cost_pips_per_trade      1.57
+  mae_median_pips          14.7
+  mfe_median_pips          35.8
+  avg_bars_held            11.5
+  mc_total_R_p05           160.6
+  mc_total_R_p50           206.0
+  mc_total_R_p95           249.9
+  mc_prob_profitable       1.0
+  mc_max_dd_R_p95          -13.2
+
+  -- by setup --
+                trades   win%  exp_R  total_R  avg_bars
+setup                                                  
+OB_RECLAIM         380   69.5  0.349    132.5      11.6
+JUDAS_BREAK        160   65.0  0.225     36.0       8.7
+SWEEP_REVERSAL     133   60.9  0.155     20.6      11.1
+WYCKOFF_LPS         29   65.5  0.273      7.9      31.3
+BROOKS_H2            5  100.0  0.931      4.7       7.8
+BROOKS_L2           10   70.0  0.161      1.6       5.2
+DOW_PULLBACK         2  100.0  0.770      1.5       2.5
+
+  -- by session --
+           trades  win%  exp_R  total_R  avg_bars
+session                                          
+ny            191  71.2  0.413     78.8      13.4
+london_ny     245  66.9  0.283     69.3      12.6
+london        152  67.1  0.267     40.6      10.1
+asia          126  60.3  0.085     10.7       8.5
+offhours        5  80.0  1.093      5.5       6.8
+
+  -- by exit --
+             trades   win%  exp_R  total_R  avg_bars
+exit_reason                                         
+tp2             277  100.0  1.335    369.7      17.1
+be              212   96.7  0.385     81.6       9.1
+sl              230    0.0 -1.071   -246.4       6.9
+
+  -- cost sensitivity --
+ extra_cost_pips  expectancy_R  total_R  win_rate_pct
+             0.0        0.2849    204.9          67.0
+             0.5        0.2650    190.5          66.9
+             1.0        0.2451    176.2          66.8
+             2.0        0.2053    147.6          66.6

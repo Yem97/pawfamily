@@ -67,6 +67,13 @@ def write(path: str | Path, symbol: str, tf: str, bars: pd.DataFrame,
 
 
 def write_index(path: str | Path, rows: list[dict], note: str = "") -> Path:
+    """League table. Accepts either `tf` or `timeframe` as the key, so rows
+    read back from cached per-cell results work as well as freshly built
+    ones."""
+    rows = [{**r, "tf": r.get("tf", r.get("timeframe")),
+             "file": r.get("file", f"{r['symbol']}_"
+                                   f"{r.get('tf', r.get('timeframe'))}.html")}
+            for r in rows]
     body = "\n".join(
         f"<tr><td><a href='{r['file']}'>{r['symbol']}</a></td><td>{r['tf']}</td>"
         f"<td class=n>{r['trades']}</td><td class=n>{r['win_rate_pct']}</td>"

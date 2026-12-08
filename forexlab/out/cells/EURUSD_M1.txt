@@ -1,0 +1,134 @@
+== EURUSD M1 ==
+  trades                   31600
+  trades_per_year          4515.6
+  years                    7.0
+  win_rate_pct             50.71
+  expectancy_R             -0.1942
+  expectancy_pips          -3.4
+  total_R                  -6135.47
+  profit_factor            0.638
+  payoff_ratio             0.62
+  avg_win_R                0.674
+  avg_loss_R               -1.088
+  sqn                      -35.98
+  sharpe_per_trade         -0.202
+  max_dd_R                 -6141.87
+  max_dd_pct               -3021.32
+  return_pct               -3062.94
+  cagr_pct                 nan
+  longest_loss_streak      13
+  cost_pips_per_trade      1.7
+  mae_median_pips          16.3
+  mfe_median_pips          16.1
+  avg_bars_held            32.2
+  mc_total_R_p05           -6413.5
+  mc_total_R_p50           -6137.3
+  mc_total_R_p95           -5848.3
+  mc_prob_profitable       0.0
+  mc_max_dd_R_p95          -6417.4
+
+  -- by setup --
+                trades  win%  exp_R  total_R  avg_bars
+setup                                                 
+DOW_PULLBACK       196  52.0 -0.171    -33.5      26.9
+JUDAS_BREAK        285  47.7 -0.258    -73.5      20.9
+BROOKS_L2          566  47.0 -0.275   -155.4      30.0
+BROOKS_H2          598  44.3 -0.307   -183.3      28.3
+WYCKOFF_LPS       1660  51.9 -0.144   -239.0      44.0
+OB_RECLAIM       12829  51.6 -0.172  -2206.4      32.2
+SWEEP_REVERSAL   15466  50.2 -0.210  -3244.4      31.4
+
+  -- by session --
+           trades  win%  exp_R  total_R  avg_bars
+session                                          
+ny           1184  57.3  0.024     28.1      81.4
+offhours     4423  52.7 -0.203   -899.6      34.3
+london_ny    5268  48.0 -0.241  -1271.2      25.9
+asia        10796  52.3 -0.151  -1634.3      42.7
+london       9929  48.7 -0.238  -2358.5      17.2
+
+  -- by exit --
+             trades   win%  exp_R  total_R  avg_bars
+exit_reason                                         
+tp2            4990  100.0  1.324   6607.7      67.8
+be            11039  100.0  0.380   4198.1      32.3
+end_of_data       1    0.0 -0.720     -0.7     277.0
+sl            15570    0.0 -1.088 -16940.6      20.7
+
+  -- cost sensitivity --
+ extra_cost_pips  expectancy_R  total_R  win_rate_pct
+             0.0       -0.1942  -6135.5          50.7
+             0.5       -0.2233  -7054.8          50.7
+             1.0       -0.2523  -7974.2          50.7
+             2.0       -0.3105  -9812.9          50.6
+
+  -- anchored walk-forward (threshold chosen on prior data only) --
+ fold   train_to    test_to  chosen_min_score  train_exp_R  oos_trades  oos_exp_R
+    1 2019-03-03 2020-05-02               5.0       -0.207        5219     -0.197
+    2 2020-05-02 2021-07-02               7.0       -0.193        4737     -0.186
+    3 2021-07-02 2022-09-01               7.0       -0.191        4451     -0.228
+    4 2022-09-01 2023-11-01               7.0       -0.200        4528     -0.163
+    5 2023-11-01 2024-12-31               7.0       -0.192        3998     -0.103
+
+== EURUSD M1 - OUT OF SAMPLE ONLY ==
+  trades                   22933
+  trades_per_year          3934.4
+  years                    5.83
+  win_rate_pct             51.19
+  expectancy_R             -0.1774
+  expectancy_pips          -3.11
+  total_R                  -4068.94
+  profit_factor            0.666
+  payoff_ratio             0.635
+  avg_win_R                0.69
+  avg_loss_R               -1.087
+  sqn                      -27.58
+  sharpe_per_trade         -0.182
+  max_dd_R                 -4074.64
+  max_dd_pct               -1983.9
+  return_pct               -2031.29
+  cagr_pct                 nan
+  longest_loss_streak      21
+  cost_pips_per_trade      1.67
+  mae_median_pips          16.3
+  mfe_median_pips          16.5
+  avg_bars_held            33.0
+  mc_total_R_p05           -4308.2
+  mc_total_R_p50           -4073.7
+  mc_total_R_p95           -3829.0
+  mc_prob_profitable       0.0
+  mc_max_dd_R_p95          -4313.7
+
+  -- by setup --
+                trades  win%  exp_R  total_R  avg_bars
+setup                                                 
+DOW_PULLBACK        94  52.1 -0.141    -13.3      23.4
+JUDAS_BREAK        141  53.9 -0.151    -21.3      35.7
+BROOKS_L2          358  47.5 -0.244    -87.3      28.6
+BROOKS_H2          421  45.4 -0.278   -116.9      28.1
+WYCKOFF_LPS       1368  51.8 -0.115   -157.2      48.5
+OB_RECLAIM        8942  52.1 -0.154  -1380.0      33.7
+SWEEP_REVERSAL   11609  50.7 -0.198  -2292.9      31.0
+
+  -- by session --
+           trades  win%  exp_R  total_R  avg_bars
+session                                          
+ny           1390  57.1  0.019     27.0      76.2
+offhours     3091  52.6 -0.192   -592.5      34.3
+asia         6586  53.9 -0.112   -735.5      42.5
+london_ny    4851  49.0 -0.219  -1064.3      28.3
+london       7015  48.3 -0.243  -1703.7      18.3
+
+  -- by exit --
+             trades   win%  exp_R  total_R  avg_bars
+exit_reason                                         
+tp2            3777  100.0  1.337   5050.1      75.7
+be             7966   99.9  0.383   3048.2      31.1
+sl            11190    0.0 -1.087 -12167.2      19.9
+
+  -- cost sensitivity --
+ extra_cost_pips  expectancy_R  total_R  win_rate_pct
+             0.0       -0.1774  -4068.9          51.2
+             0.5       -0.2064  -4732.4          51.2
+             1.0       -0.2353  -5395.9          51.2
+             2.0       -0.2932  -6722.9          51.1

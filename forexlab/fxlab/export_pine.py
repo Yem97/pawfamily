@@ -84,16 +84,21 @@ if not na(pl)
     swLow  := pl
 
 // --- break of structure / change of character, on a CLOSE
+// A break with the trend is a BOS; a break against it is a CHoCH. They
+// are mutually exclusive, as in the Python engine - a bar that takes
+// both sides is noise and sets neither.
 var int trend = 0
 brokeUp = not na(swHigh) and close > swHigh
 brokeDn = not na(swLow)  and close < swLow
-bosUp   = brokeUp and not brokeDn
-bosDn   = brokeDn and not brokeUp
-chochUp = bosUp and trend == -1
-chochDn = bosDn and trend ==  1
-if bosUp
+upOnly  = brokeUp and not brokeDn
+dnOnly  = brokeDn and not brokeUp
+chochUp = upOnly and trend == -1
+chochDn = dnOnly and trend ==  1
+bosUp   = upOnly and not chochUp
+bosDn   = dnOnly and not chochDn
+if upOnly
     trend := 1
-if bosDn
+if dnOnly
     trend := -1
 
 // --- sweeps: wick beyond the level, close back inside. The opposite
@@ -132,15 +137,18 @@ bgcolor(showKZ and rollover ? color.new(color.red, 90) : na, title="Rollover")
 
 // --- dollar filter
 dxy     = request.security(dxySym, timeframe.period, close)
-dxyRoc  = 1e4 * (math.log(dxy) - math.log(dxy[rocLen]))
-dxyBias = dxyRoc > 8 ? 1 : dxyRoc < -8 ? -1 : 0
+// A missing or stale dollar feed must not silently read as "agrees".
+// na propagates through math.log, so the bias collapses to 0 (unclear)
+// and the gate neither helps nor blocks.
+dxyOk   = not na(dxy) and not na(dxy[rocLen]) and dxy > 0 and dxy[rocLen] > 0
+dxyRoc  = dxyOk ? 1e4 * (math.log(dxy) - math.log(dxy[rocLen])) : 0.0
+dxyBias = dxyRoc > 8 ? 1 : (dxyRoc < -8 ? -1 : 0)
 autoSide = str.endswith(syminfo.ticker, "USD") ? "quote" :
-           str.startswith(syminfo.ticker, "USD") ? "base" : "none"
+           (str.startswith(syminfo.ticker, "USD") ? "base" : "none")
 side_ = usdSide == "auto" ? autoSide : usdSide
-dollarOkLong  = side_ == "none" or not useDXY ? true :
-                side_ == "quote" ? dxyBias <= 0 : dxyBias >= 0
-dollarOkShort = side_ == "none" or not useDXY ? true :
-                side_ == "quote" ? dxyBias >= 0 : dxyBias <= 0
+noGate = (side_ == "none") or (not useDXY) or (not dxyOk)
+dollarOkLong  = noGate ? true : (side_ == "quote" ? dxyBias <= 0 : dxyBias >= 0)
+dollarOkShort = noGate ? true : (side_ == "quote" ? dxyBias >= 0 : dxyBias <= 0)
 
 // ----------------------------- zones ------------------------------
 type Zone
@@ -177,11 +185,11 @@ lastUpIdx() =>
             break
     r
 
-if showOB and (bosUp or chochUp)
+if showOB and upOnly
     k = lastDownIdx()
     if not na(k)
         newZone(low[k], math.max(open[k], close[k]), 1, true)
-if showOB and (bosDn or chochDn)
+if showOB and dnOnly
     k = lastUpIdx()
     if not na(k)
         newZone(math.min(open[k], close[k]), high[k], -1, true)
@@ -229,7 +237,8 @@ scoreLong =
       (inDiscount ? 1.5 : -0.75) +
       (inDemand ? 1.0 : 0.0) +
       (dispUp ? 1.0 : 0.0) +
-      (sweepLo ? 1.0 : 0.0)
+      (sweepLo ? 1.0 : 0.0) +
+      (chochUp ? 0.6 : 0.0)
 scoreShort =
       (trend == -1 ? 2.0 : trend ==  1 ? -2.0 : 0.0) +
       (dollarOkShort ? 1.5 : -1.5) +
@@ -237,7 +246,8 @@ scoreShort =
       (inPremium ? 1.5 : -0.75) +
       (inSupply ? 1.0 : 0.0) +
       (dispDn ? 1.0 : 0.0) +
-      (sweepHi ? 1.0 : 0.0)
+      (sweepHi ? 1.0 : 0.0) +
+      (chochDn ? 0.6 : 0.0)
 
 // ----------------------------- entries ----------------------------
 slLong  = math.min(low,  nz(demandLo, low))  - 0.25 * atr

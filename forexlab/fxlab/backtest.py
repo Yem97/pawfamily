@@ -83,15 +83,30 @@ class Backtester:
         self.equity_curve: list[tuple[pd.Timestamp, float]] = []
         self.ambiguous_bars = 0
         self.resolved_by_m1 = 0
+        self.ruined = False
+        self.ruin_ts: pd.Timestamp | None = None
+
+        # Hot-path arrays. The bar loop runs millions of times on M1, and
+        # pandas scalar access (.iat, Timestamp.normalize) costs
+        # microseconds a call, so everything the loop touches is pulled
+        # into plain ndarrays once.
+        self._o = bars.open.to_numpy(); self._h = bars.high.to_numpy()
+        self._l = bars.low.to_numpy();  self._c = bars.close.to_numpy()
+        self._atr = atr.to_numpy()
+        self._sess_name = sessions["session"].to_numpy()
+        self._rollover = sessions["rollover"].to_numpy()
+        self._idx = bars.index
+        self._day = (bars.index.tz_convert("UTC").tz_localize(None)
+                     .to_numpy(dtype="datetime64[D]").astype("int64"))
+        self._spread_cache = {s: self.inst.spread(s) * self.inst.pip
+                              for s in set(self._sess_name.tolist())}
 
     # ------------------------------------------------------------------ util
     def _px(self):
-        return (self.b.open.to_numpy(), self.b.high.to_numpy(),
-                self.b.low.to_numpy(), self.b.close.to_numpy())
+        return self._o, self._h, self._l, self._c
 
     def _spread_px(self, i: int) -> float:
-        s = self.sess["session"].iat[i]
-        return self.inst.spread(s) * self.inst.pip
+        return self._spread_cache[self._sess_name[i]]
 
     def _to_pips(self, dp: float) -> float:
         return dp / self.inst.pip
@@ -157,7 +172,9 @@ class Backtester:
     def run(self, signals: list[Signal]) -> pd.DataFrame:
         o, h, l, c = self._px()
         n = len(self.b)
-        idx = self.b.index
+        idx = self._idx
+        day_arr = self._day
+        roll = self._rollover
         by_bar: dict[int, list[Signal]] = {}
         for s in signals:
             by_bar.setdefault(s.i, []).append(s)
@@ -165,20 +182,26 @@ class Backtester:
         open_pos = None          # this engine is one-position-per-symbol
         pending: list[tuple[Signal, int]] = []
         day_pnl = 0.0
-        cur_day = idx[0].normalize()
+        cur_day = day_arr[0] if n else 0
         R = self.risk
+        ruin_level = self.equity0 * (1.0 - R.ruin_pct / 100.0)
 
         for i in range(n):
-            day = idx[i].normalize()
-            if day != cur_day:
-                cur_day, day_pnl = day, 0.0
-            self.equity_curve.append((idx[i], self.equity))
+            if day_arr[i] != cur_day:
+                cur_day, day_pnl = day_arr[i], 0.0
 
             # ---------- 1. manage an open position on THIS bar -------------
             if open_pos is not None:
                 open_pos = self._manage(open_pos, i)
                 if open_pos is None:
-                    day_pnl += self.trades[-1].pnl_usd
+                    t = self.trades[-1]
+                    day_pnl += t.pnl_usd
+                    self.equity_curve.append((t.ts_out, self.equity))
+                    if not self.ruined and self.equity <= ruin_level:
+                        # Flag it rather than letting position size decay
+                        # to zero and quietly end the test early.
+                        self.ruined = True
+                        self.ruin_ts = t.ts_out
 
             # ---------- 2. try to fill pending orders ----------------------
             if open_pos is None and pending:
@@ -198,8 +221,8 @@ class Backtester:
             if sigs:
                 blocked = (
                     open_pos is not None
-                    or (R.block_rollover and bool(self.sess["rollover"].iat[i]))
-                    or day_pnl <= -R.daily_loss_stop_pct / 100 * self.equity
+                    or (R.block_rollover and roll[i])
+                    or day_pnl <= -R.daily_loss_stop_pct / 100 * self.equity0
                 )
                 if not blocked:
                     best = max(sigs, key=lambda s: s.score)
@@ -246,7 +269,8 @@ class Backtester:
         stop_pips = abs(self._to_pips(px - sg.sl))
         if stop_pips <= 0.5:
             return None
-        risk_usd = R.risk_pct / 100.0 * self.equity
+        base = self.equity if R.compound else self.equity0
+        risk_usd = R.risk_pct / 100.0 * max(base, 0.0)
         lots = size_for_risk(inst, px, stop_pips, risk_usd)
         if lots <= 0:
             return None
@@ -282,7 +306,7 @@ class Backtester:
 
         # ATR trail
         if self.risk.trail_atr_mult > 0:
-            t = self.risk.trail_atr_mult * self.atr.iat[i]
+            t = self.risk.trail_atr_mult * self._atr[i]
             p["sl"] = max(p["sl"], h[i] - t) if side == LONG \
                 else min(p["sl"], l[i] + t)
 
@@ -316,8 +340,7 @@ class Backtester:
         pips_rem = self._to_pips((px - p["px"]) * side)
         gross = p["part_closed"] * p["part_pips"] + rem * pips_rem
 
-        days = max(0, (self.b.index[i].normalize()
-                       - self.b.index[p["i_in"]].normalize()).days)
+        days = int(max(0, self._day[i] - self._day[p["i_in"]]))
         swap = days * (inst.swap_pips_long if side == LONG else inst.swap_pips_short)
         cost = inst.commission_pips
         net = gross + swap - cost
@@ -329,15 +352,15 @@ class Backtester:
         self.trades.append(Trade(
             symbol=inst.symbol, timeframe=self.tf, setup=sg.setup, side=side,
             score=sg.score,
-            ts_signal=self.b.index[sg.i], ts_in=self.b.index[p["i_in"]],
-            ts_out=self.b.index[i], i_in=p["i_in"], i_out=i,
+            ts_signal=self._idx[sg.i], ts_in=self._idx[p["i_in"]],
+            ts_out=self._idx[i], i_in=p["i_in"], i_out=i,
             price_in=p["px"], price_out=px, sl=sg.sl, tp1=sg.tp1, tp2=sg.tp2,
             lots=p["lots"], risk_usd=p["risk_usd"],
             pips=net, r_multiple=net / stop_pips if stop_pips else 0.0,
             pnl_usd=pnl, exit_reason=reason, bars_held=i - p["i_in"],
             mae_pips=p["mae"], mfe_pips=p["mfe"],
             spread_pips=p["entry_spread"], cost_pips=cost, swap_pips=swap,
-            session=str(self.sess["session"].iat[p["i_in"]]),
+            session=str(self._sess_name[p["i_in"]]),
             equity_after=self.equity, meta=dict(sg.meta)))
         return None
 

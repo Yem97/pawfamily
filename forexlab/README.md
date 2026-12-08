@@ -105,6 +105,19 @@ killzone is 07:00–10:00 **London** — which is 07:00 UTC in winter and 06:00 
 in summer. Pinning it to UTC, as most published indicators do, silently moves
 it by an hour twice a year.
 
+### Position size does not compound (by default)
+
+Sizing risks a constant fraction of the **starting** equity, not of the
+running balance. Compounding makes every statistic depend on the order
+the trades happened to arrive in, and — found the hard way here — it can
+drive size to zero after a bad run and silently truncate the test: an
+early version reported EURUSD M1 over "1.73 years" of a 2-year window
+and nobody would have noticed why. R-multiples are identical either way.
+
+Ruin is now detected and reported rather than hidden: `equity_ruined`
+and `ruin_date` appear in `summary.csv`. Set `RiskConfig.compound=True`
+to model a live account's growth instead.
+
 ### Stops have a cost floor
 
 A stop smaller than a few round trips cannot pay, whatever the signal quality.
@@ -191,6 +204,30 @@ full score breakdown as JSON.
   MFE far above the target means you are leaving the move on the table.
 - **max drawdown in R and the longest losing run** — what you actually have to
   sit through.
+
+### What the synthetic run actually showed
+
+20 cells, 4 pairs x 5 timeframes, **94,386 trades**, every cell past the
+500-trade floor. The shape of the result is the interesting part:
+
+| timeframe | expectancy, best to worst pair |
+|---|---|
+| H4 | +0.27 / +0.24 / +0.18 / +0.17 R — all four positive, SQN 6.5–8.6 |
+| H1 | +0.40 / +0.15 / +0.06 / +0.06 R |
+| M15 | +0.28 / +0.09 / −0.01 / −0.09 R |
+| M5 | +0.27 / +0.02 / −0.07 / −0.14 R |
+| M1 | +0.27 / −0.02 / −0.10 / −0.19 R |
+
+Expectancy decays monotonically with timeframe, and six cells
+(EURUSD M15/M5/M1, GBPUSD M5/M1, USDJPY M1) **ruined the account**. That
+is the cost structure asserting itself: the edge per trade shrinks as
+the holding period shrinks, while the spread stays the same size. The
+pairs that survive fast timeframes are the ones with few enough signals
+that each still clears the cost floor.
+
+Treat the positive H4 numbers as a property of the generator's regime
+drift, not a forecast. The decay pattern, though, is a real feature of
+trading costs and will reappear on real data.
 
 ### On the synthetic data
 

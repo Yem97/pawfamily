@@ -39,7 +39,7 @@ PAIRS = ["EURUSD", "GBPUSD", "USDJPY", "USDCAD"]
 # not looser rules: USDCAD carries the widest spread of the four, so its
 # cost-floored stop rejects more low-timeframe setups, and the honest fix
 # is a longer window rather than a lower bar.
-WINDOWS = {"H4": 15, "H1": 7, "M15": 6, "M5": 4, "M1": 2}
+WINDOWS = {"H4": 15, "H1": 7, "M15": 6, "M5": 7, "M1": 7}
 TFS = ["H4", "H1", "M15", "M5", "M1"]
 SCORE_GRID = [4.0, 5.0, 6.0, 7.0]
 MIN_TRADES = 500
@@ -175,12 +175,20 @@ def main():
     ap.add_argument("--risk-pct", type=float, default=0.5)
     ap.add_argument("--intrabar", default="m1",
                     choices=["m1", "pessimistic", "optimistic"])
+    ap.add_argument("--years", type=int, default=0,
+                    help="override the per-timeframe history window, in "
+                         "years. Use it to extend one cell that fell short "
+                         "of the 500-trade floor without rerunning the rest; "
+                         "results merge into the existing out/ directory.")
     ap.add_argument("--no-walkforward", action="store_true")
     a = ap.parse_args()
 
     pairs = [p.strip().upper() for p in a.pairs.split(",") if p.strip()]
     tfs = [t.strip().upper() for t in a.tfs.split(",") if t.strip()]
-    out = Path(a.out); (out / "pine").mkdir(parents=True, exist_ok=True)
+    out = Path(a.out)
+    (out / "pine").mkdir(parents=True, exist_ok=True)
+    cells = out / "cells"            # per symbol/timeframe results
+    cells.mkdir(parents=True, exist_ok=True)
     rc = risk.RiskConfig(risk_pct=a.risk_pct)
 
     rows, chart_rows, report_parts = [], [], []
@@ -194,7 +202,7 @@ def main():
     print(banner + "\n")
 
     for tf in tfs:
-        yrs = WINDOWS.get(tf, 5)
+        yrs = a.years or WINDOWS.get(tf, 5)
         print(f"=== {tf}  ({yrs}y of history) " + "=" * 30)
         t = time.time()
         world = load(a.source, a.csv_dir, yrs)
@@ -211,7 +219,8 @@ def main():
             flag = "OK " if n >= MIN_TRADES else "LOW"
             print(f"  {sym} {tf:3s} {el:5.1f}s  trades={n:>5} [{flag}]  "
                   f"exp={led.r_multiple.mean() if n else 0:+.3f}R  "
-                  f"ambiguous={bt.ambiguous_bars} resolved={bt.resolved_by_m1}")
+                  f"ambiguous={bt.ambiguous_bars} resolved={bt.resolved_by_m1}"
+                  + ("  RUINED " + str(bt.ruin_ts.date()) if bt.ruined else ""))
             if led.empty:
                 continue
 
@@ -220,7 +229,10 @@ def main():
                       "meets_500_trade_target": n >= MIN_TRADES,
                       "intrabar_mode": a.intrabar,
                       "ambiguous_bars": bt.ambiguous_bars,
-                      "resolved_from_m1": bt.resolved_by_m1})
+                      "resolved_from_m1": bt.resolved_by_m1,
+                      "compounding": rc.compound,
+                      "equity_ruined": bt.ruined,
+                      "ruin_date": str(bt.ruin_ts.date()) if bt.ruin_ts else ""})
 
             rpt = [report.text_report(f"{sym} {tf}", led)]
             if not a.no_walkforward:
@@ -237,6 +249,12 @@ def main():
                     s["oos_win_rate_pct"] = so["win_rate_pct"]
                     rpt.append(report.text_report(
                         f"{sym} {tf} - OUT OF SAMPLE ONLY", oos))
+            # Persist each cell on its own. Rebuilding the league table
+            # from these means a later run can extend ONE symbol or
+            # timeframe - say USDCAD on M5, which needs more history to
+            # clear the trade floor - without redoing the other 19.
+            (cells / f"{sym}_{tf}.txt").write_text("\n".join(rpt))
+            (cells / f"{sym}_{tf}.json").write_text(json.dumps(s, default=str))
             report_parts.append("\n".join(rpt))
             rows.append(s)
 
@@ -255,18 +273,32 @@ def main():
 
     (out / "pine" / "indicator.pine").write_text(
         export_pine.indicator_source(a.min_score))
-    if rows:
-        pd.DataFrame(rows).to_csv(out / "summary.csv", index=False)
-        (out / "report.txt").write_text(banner + "\n\n" + "\n".join(report_parts))
-        export_chart.write_index(out / "index.html", chart_rows, note=banner)
-        df = pd.DataFrame(rows)
+
+    # Rebuild the league table from EVERY cell on disk, not just the ones
+    # this invocation produced, so a targeted rerun merges instead of
+    # replacing.
+    all_rows, all_txt = [], []
+    for jf in sorted(cells.glob("*.json")):
+        r = json.loads(jf.read_text())
+        r["file"] = f"{r['symbol']}_{r['timeframe']}.html"
+        all_rows.append(r)
+        tf_txt = jf.with_suffix(".txt")
+        if tf_txt.exists():
+            all_txt.append(tf_txt.read_text())
+    if all_rows:
+        order = {t: i for i, t in enumerate(TFS)}
+        all_rows.sort(key=lambda r: (order.get(r["timeframe"], 99), r["symbol"]))
+        df = pd.DataFrame(all_rows).drop(columns=["file"])
+        df.to_csv(out / "summary.csv", index=False)
+        (out / "report.txt").write_text(banner + "\n\n" + "\n".join(all_txt))
+        export_chart.write_index(out / "index.html", all_rows, note=banner)
         cols = ["symbol", "timeframe", "trades", "win_rate_pct", "expectancy_R",
-                "total_R", "profit_factor", "max_dd_R", "sqn"]
+                "total_R", "profit_factor", "max_dd_R", "sqn", "years"]
         if "oos_expectancy_R" in df:
             cols += ["oos_trades", "oos_expectancy_R"]
         print("\n" + df[cols].to_string(index=False))
         print(f"\nwrote {len(chart_rows)} charts + ledgers to {out.resolve()}")
-        low = df[~df.meets_500_trade_target]
+        low = df[~df.meets_500_trade_target.astype(bool)]
         if len(low):
             print("\nBELOW the 500-trade target (widen the window for these):")
             print(low[["symbol", "timeframe", "trades"]].to_string(index=False))

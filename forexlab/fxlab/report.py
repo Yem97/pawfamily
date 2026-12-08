@@ -50,14 +50,25 @@ def summarize(led: pd.DataFrame, equity0: float = 100_000.0) -> dict:
         "avg_bars_held": round(float(led.bars_held.mean()), 1),
         "cost_pips_per_trade": round(float(
             led.cost_pips.mean() + led.spread_pips.mean()), 2),
-        "gross_expectancy_R": round(float(
+        "expectancy_R_before_costs": round(float(
             ((led.pips + led.cost_pips + led.spread_pips - led.swap_pips)
-             / (led.pips / led.r_multiple.replace(0, np.nan)).abs()).mean()), 4),
+             / _stop_pips(led)).mean()), 4),
         "mae_median_pips": round(float(led.mae_pips.median()), 1),
         "mfe_median_pips": round(float(led.mfe_pips.median()), 1),
         "years": round(years, 2),
         "trades_per_year": round(len(led) / years, 1),
     }
+
+
+def _stop_pips(led: pd.DataFrame) -> pd.Series:
+    """Stop distance in pips, recovered from pips / R.
+
+    A scratch exit can leave r_multiple at exactly 0, which would divide
+    by zero, so those rows fall back to the median stop rather than
+    poisoning the mean with an infinity.
+    """
+    s = (led.pips / led.r_multiple.replace(0, np.nan)).abs()
+    return s.fillna(s.median())
 
 
 def _longest_run(mask: np.ndarray) -> int:
