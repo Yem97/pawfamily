@@ -4,8 +4,8 @@ import { getStores, listRecords } from "./lib/store.mjs";
 import { HttpError, ok, fail, readJson, clientKey, nowIso } from "./lib/http.mjs";
 import { getCredentials, hashPassword, verifyPassword, createSessionCookie, clearSessionCookie, readSession, requireAdmin, assertSameOrigin, CREDENTIALS_KEY } from "./lib/auth.mjs";
 import { rules as r, validate } from "./lib/validate.mjs";
-import { notifyOwner, sendPetAlert, emailConfigured, ownerEmailConfigured } from "./lib/email.mjs";
-import { DEFAULT_SETTINGS, getSettings, buildExport, feeOf, speciesWords } from "./lib/site.mjs";
+import { ownerAlertEmail, familyConfirmEmail, sendPetAlert, emailConfigured } from "./lib/email.mjs";
+import { DEFAULT_SETTINGS, getSettings, buildExport, feeOf, speciesWords, publicOrigin } from "./lib/site.mjs";
 import { createBackup } from "./lib/backup.mjs";
 
 export const config = { path: "/api/*" };
@@ -115,6 +115,73 @@ const settingsSchema = {
   aboutText: r.text(5000, { label: "About text" }),
 };
 
+/* ---------------- email alerts ----------------
+   The owner chooses in Settings → Email alerts who gets alerts and for what. Kept apart from the public settings, so
+   alert addresses never reach the website. The Resend key itself stays in Netlify (RESEND_API_KEY), never here. */
+const TOPIC_WORDS = { general: "General question", kittens: "Our kittens", reserving: "Reserving a kitten", delivery: "Delivery", litters: "Upcoming litters" };
+const ALERT_DEFAULTS = { to: "", enquiries: true, messages: true, stories: true, confirm: true };
+const emailList = v => {
+  const parts = String(v ?? "").split(/[,;\s]+/).map(x => x.trim().toLowerCase()).filter(Boolean);
+  if (parts.length > 5) return [undefined, "Up to 5 email addresses."];
+  const bad = parts.find(x => x.length > 200 || !/^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]{2,}$/.test(x));
+  return bad ? [undefined, `"${bad}" isn't an email address.`] : [[...new Set(parts)].join(", ")];
+};
+const alertSchema = { to: emailList, enquiries: r.bool(), messages: r.bool(), stories: r.bool(), confirm: r.bool() };
+const getAlertPrefs = async data => ({ ...ALERT_DEFAULTS, ...(await data.getJSON("alerts") || {}) });
+const alertRecipients = prefs => prefs.to || String(process.env.NOTIFY_EMAIL || "").trim();
+const domainSender = () => Boolean(process.env.MAIL_FROM) && !/@resend\.dev>?\s*$/i.test(process.env.MAIL_FROM);
+function alertStatus(prefs) {
+  const key = emailConfigured(), to = alertRecipients(prefs);
+  return { key, to, domain: domainSender(), from: process.env.MAIL_FROM || "Pawfamily <onboarding@resend.dev>", ready: key && Boolean(to) };
+}
+/** Run after the response when Netlify allows it, so a family never waits for an email to go out. */
+const later = (context, p) => (context?.waitUntil ? (context.waitUntil(p.catch(() => {})), undefined) : p);
+async function recordAlert(data, kind, subject, res) {
+  const last = { at: nowIso(), kind, subject, sent: res.sent, reason: res.sent ? "" : res.reason || "" };
+  await data.setJSON("alerts-last", last).catch(() => {});
+  return last;
+}
+/** Owner alert for kind: "enquiries" | "messages" | "stories". Never throws: the submission is already saved. */
+async function alertOwner(req, ctx, kind, { subject, intro, rows, replyTo, replyName, view }) {
+  try {
+    const prefs = await getAlertPrefs(ctx.data);
+    const to = alertRecipients(prefs);
+    if (!prefs[kind] || !to || !emailConfigured()) return;
+    const res = await ownerAlertEmail({ to, subject, intro, rows, replyTo, replyName, link: `${publicOrigin(req)}/admin/#${view}` });
+    await recordAlert(ctx.data, kind, subject, res);
+  } catch (e) { console.error("Owner alert failed", e?.message); }
+}
+async function confirmFamily(req, ctx, { to, name, what }) {
+  try {
+    const prefs = await getAlertPrefs(ctx.data);
+    if (!prefs.confirm || !emailConfigured() || !domainSender()) return;
+    const settings = await getSettings(ctx.data);
+    await familyConfirmEmail({ to, name, what, businessName: settings.rescueName || "Pawfamily", replyTo: settings.email || alertRecipients(prefs).split(",")[0] || undefined, siteUrl: publicOrigin(req) });
+  } catch (e) { console.error("Family confirmation failed", e?.message); }
+}
+async function adminAlerts(req, { data }, id) {
+  if (req.method === "GET" && !id) {
+    const prefs = await getAlertPrefs(data);
+    return ok({ prefs, status: alertStatus(prefs), last: await data.getJSON("alerts-last") });
+  }
+  if (req.method === "PUT" && !id) {
+    const v = validate(await readJson(req, 4096), alertSchema);
+    await data.setJSON("alerts", v);
+    return ok({ prefs: v, status: alertStatus(v) });
+  }
+  if (req.method === "POST" && id === "test") {
+    const prefs = await getAlertPrefs(data), st = alertStatus(prefs);
+    if (!st.key) return fail(409, "Email isn't connected yet: add RESEND_API_KEY in Netlify (see the steps below), then redeploy.");
+    if (!st.to) return fail(409, "Add the email address alerts should go to, and save.");
+    const subject = "Test alert from your Pawfamily dashboard";
+    const res = await ownerAlertEmail({ to: st.to, subject, intro: "Email alerts are working. You'll get an email like this whenever a family sends an enquiry or a message.",
+      rows: [["Sent to", st.to], ["Sent from", st.from], ["Time", new Date().toUTCString()]], link: `${publicOrigin(req)}/admin/#settings`, linkLabel: "Open your dashboard" });
+    const last = await recordAlert(data, "test", subject, res);
+    return res.sent ? ok({ sent: true, to: st.to, last }) : fail(502, res.reason || "The test email couldn't be sent.");
+  }
+  return fail(405, "Method not allowed.");
+}
+
 /* ---------------- image helpers ---------------- */
 function decodeImage(dataUrl) {
   const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ""));
@@ -166,12 +233,20 @@ async function submitApplication(req, ctx) {
   const rec = { id: newId(), createdAt: nowIso(), status: "new", read: false, notes: "", animalName, ...v };
   await ctx.data.setJSON(`applications/${sortKey()}_${rec.id}`, rec);
   await limiter.hit();
-  await notifyOwner(`New enquiry (${v.intent === "reserve" ? "reserve" : "adopt now"}): ${animalName}`, [
-    ["Kitten", animalName], ["Wants to", v.intent === "reserve" ? "Reserve" : "Adopt an available kitten"], ["Male or female", v.sexPreference],
-    ["Name", v.name], ["Email", v.email], ["Phone", v.phone], ["Delivery area", v.deliveryArea],
-    ["Experience with kittens", v.experience + (v.experienceDetails ? `: ${v.experienceDetails}` : "")], ["Children", v.children + (v.childrenAges ? ` (${v.childrenAges})` : "")],
-    ["Other pets", v.otherPets], ["Message", v.message],
-  ], v.email);
+  const wants = v.intent === "reserve" ? "reserve" : "adopt";
+  const yesNo = x => (x === "yes" ? "Yes" : x === "no" ? "No" : x);
+  await later(ctx.context, Promise.all([
+    alertOwner(req, ctx, "enquiries", { view: "applications", replyTo: v.email, replyName: v.name,
+      subject: `New enquiry: ${v.name} wants to ${wants} ${animalName === "Any available kitten" ? "a kitten" : animalName}`,
+      intro: "It's waiting as unread in your dashboard.",
+      rows: [["Kitten", animalName], ["Wants to", v.intent === "reserve" ? "Reserve a kitten" : "Adopt an available kitten"],
+        ["Male or female", { female: "Female", male: "Male", "no-preference": "No preference" }[v.sexPreference] || v.sexPreference],
+        ["Name", v.name], ["Email", v.email], ["Phone", v.phone], ["Delivery area", v.deliveryArea],
+        ["Experience with kittens", (v.experience === "no" ? "No, first kitten" : yesNo(v.experience)) + (v.experienceDetails ? `: ${v.experienceDetails}` : "")],
+        ["Children", yesNo(v.children) + (v.childrenAges ? ` (${v.childrenAges})` : "")],
+        ["Other pets", v.otherPets], ["Message", v.message]] }),
+    confirmFamily(req, ctx, { to: v.email, name: v.name, what: animalName === "Any available kitten" ? "kitten enquiry" : `enquiry about ${animalName}` }),
+  ]));
   return ok({ id: rec.id });
 }
 
@@ -184,7 +259,12 @@ async function submitMessage(req, ctx) {
   const rec = { id: newId(), createdAt: nowIso(), status: "new", read: false, ...v };
   await ctx.data.setJSON(`messages/${sortKey()}_${rec.id}`, rec);
   await limiter.hit();
-  await notifyOwner(`New message (${v.topic}) from ${v.name}`, [["Name", v.name], ["Email", v.email], ["Phone", v.phone], ["Topic", v.topic], ["Message", v.message]], v.email);
+  await later(ctx.context, Promise.all([
+    alertOwner(req, ctx, "messages", { view: "messages", replyTo: v.email, replyName: v.name, subject: `New message from ${v.name}`,
+      intro: "Sent from the Contact page. It's waiting as unread in your dashboard.",
+      rows: [["Name", v.name], ["Email", v.email], ["Phone", v.phone], ["Topic", TOPIC_WORDS[v.topic] || v.topic], ["Message", v.message]] }),
+    confirmFamily(req, ctx, { to: v.email, name: v.name, what: "message" }),
+  ]));
   return ok({ id: rec.id });
 }
 
@@ -354,7 +434,7 @@ async function adminSummary({ data }) {
     messages: { total: messages.length, new: count(messages, "new"), unread: messages.filter(isUnread).length },
     stories: { total: stories.length, published: stories.filter(s => s.published).length, pending: stories.filter(s => s.submitted && !s.published).length },
     waitlist: { total: waitlistCount },
-    email: { owner: ownerEmailConfigured(), public: emailConfigured() && Boolean(process.env.MAIL_FROM) },
+    email: { owner: alertStatus(await getAlertPrefs(data)).ready, public: emailConfigured() && Boolean(process.env.MAIL_FROM) },
     recentApplications: applications.slice(0, 5).map(withRead),
     recentMessages: messages.slice(0, 5).map(withRead),
   });
@@ -537,7 +617,9 @@ async function submitStory(req, ctx) {
     submittedBy: { name: v.name, email: v.email }, createdAt: nowIso(), updatedAt: nowIso() };
   await ctx.data.setJSON(`stories/${rec.id}`, rec);
   await limiter.hit();
-  await notifyOwner(`New happy tail to approve: ${v.animalName}`, [["From", v.name], ["Email", v.email], ["Pet", v.animalName], ["Title", v.title], ["Story", v.body], ["Photo", photo ? "Yes" : "No"]], v.email);
+  await later(ctx.context, alertOwner(req, ctx, "stories", { view: "stories", replyTo: v.email, replyName: v.name, subject: `New happy tail to approve: ${v.animalName}`,
+    intro: "It isn't on the website until you approve it.",
+    rows: [["From", v.name], ["Email", v.email], ["Pet", v.animalName], ["Title", v.title], ["Story", v.body], ["Photo", photo ? "Yes" : "No"]] }));
   return ok({});
 }
 
@@ -703,6 +785,7 @@ async function route(req, context) {
         case "waitlist": return adminWaitlist(req, stores, id);
         case "stats": if (m === "GET") return adminStats(url, stores); break;
         case "backups": return adminBackups(req, stores, id);
+        case "alerts": return adminAlerts(req, ctx, id);
       }
     }
     return fail(404, "Not found.");

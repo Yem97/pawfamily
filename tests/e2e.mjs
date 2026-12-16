@@ -486,6 +486,23 @@ await m.goto(BASE + "/admin/#settings"); await m.waitForSelector("[data-theme-se
 assert.equal(await m.getAttribute("html", "data-theme"), "light");
 step("light/dark: switch, remembered, auto follows the device, dashboard Appearance setting");
 
+// 21. Email alerts settings (no Resend key in tests: shows the setup steps, test button disabled, choices still saved)
+await m.goto(BASE + "/admin/#overview"); await m.waitForSelector("[data-goto-alerts]");
+await m.click("[data-goto-alerts]"); await m.waitForSelector("#alertsPad .alert-status");
+assert.ok(await m.isVisible(".alert-status.off"), "shows 'Not connected yet'");
+assert.ok(await m.isVisible("details.setup-steps[open]"), "setup steps open while not connected");
+assert.equal(await m.isDisabled("#alertTest"), true);
+await m.fill("#alerts-to", "me@example.com, oops"); await m.click("#alerts button[type=submit]");
+await m.waitForSelector("#err-alerts-to:not(:empty)");
+await m.fill("#alerts-to", "Me@Example.com"); await m.uncheck("#alerts input[name=stories]"); await m.click("#alerts button[type=submit]");
+await m.waitForSelector("text=Alert settings saved");
+await m.reload(); await m.waitForSelector("#alerts-to");
+assert.equal(await m.inputValue("#alerts-to"), "me@example.com");
+assert.equal(await m.isChecked("#alerts input[name=stories]"), false);
+assert.equal(await m.isChecked("#alerts input[name=enquiries]"), true);
+await m.locator("#alertsBox").screenshot({ path: path.join(SHOTS, "25-phone-email-alerts.png") });
+step("email alerts: settings saved and validated, setup steps shown until email is connected");
+
 await browser.close(); server.kill();
 if (problems.length) { console.error("\nProblems found:\n" + [...new Set(problems)].join("\n")); process.exit(1); }
 console.log(`\nAll end-to-end checks passed. Screenshots: ${SHOTS}`);

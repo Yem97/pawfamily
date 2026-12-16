@@ -666,3 +666,16 @@ fieldset.radios legend { font-size: 14.5px; font-weight: 600; font-family: var(-
   .list > li.count-row .ctrl { grid-column: auto; }
   .theme-btn { width: 40px; height: 40px; }
 }
+
+/* ---------------- email alerts (Settings) ---------------- */
+.alert-status { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--line); background: var(--paper); }
+.alert-status i { flex: none; width: 12px; height: 12px; border-radius: 50%; margin-top: 6px; background: var(--done); }
+.alert-status b { display: block; } .alert-status span { color: var(--muted); font-size: 14.5px; }
+.alert-status.on { background: var(--ok-bg); border-color: transparent; } .alert-status.on i { background: var(--ok); box-shadow: 0 0 0 4px color-mix(in srgb, var(--ok) 25%, transparent); }
+.alert-status.warn { background: var(--hold-bg); border-color: transparent; } .alert-status.warn i { background: var(--hold); }
+.alert-last { font-size: 14px; margin: 0; } .alert-last.ok { color: var(--ok); } .alert-last.bad { color: var(--danger); }
+.stack-s { display: grid; gap: 10px; }
+.d-block { display: block; margin-top: 2px; }
+.setup-steps summary { cursor: pointer; font-weight: 700; }
+.setup-steps ol { margin: 12px 0; padding-left: 22px; display: grid; gap: 10px; font-size: 15px; }
+.setup-steps code, .alert-status code { background: var(--paper); border: 1px solid var(--line); padding: 1px 6px; border-radius: 4px; font-size: 13.5px; overflow-wrap: anywhere; }

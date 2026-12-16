@@ -14,9 +14,13 @@ process.env.MAIL_FROM = "Pawfamily <alerts@pawfamilyrehoming.com>";
 
 // Capture outgoing emails instead of calling Resend.
 const sent = [];
+let resendRefuses = null; // set to [status, body] to make Resend refuse
 const realFetch = globalThis.fetch;
 globalThis.fetch = async (url, opts) => {
-  if (String(url).startsWith("https://api.resend.com/")) { sent.push(JSON.parse(opts.body)); return new Response("{}", { status: 200 }); }
+  if (String(url).startsWith("https://api.resend.com/")) {
+    if (resendRefuses) return new Response(resendRefuses[1], { status: resendRefuses[0] });
+    sent.push(JSON.parse(opts.body)); return new Response("{}", { status: 200 });
+  }
   if (String(url).endsWith("/index.html")) return new Response(`<!doctype html><html><head><title>Pawfamily</title><meta name="description" content="x"><meta property="og:title" content="x"><meta property="og:image" content="/assets/og-image.jpg"></head><body></body></html>`, { status: 200 });
   return realFetch(url, opts);
 };
@@ -250,4 +254,70 @@ test("prices: symbols sit next to the number, letter codes get a space", async (
   assert.equal(money(15000, "KSh"), "KSh 15,000");
   assert.equal(money(1500, "R"), "R 1,500");
   assert.equal(money(null, "$"), "");
+});
+
+test("email alerts: the owner chooses who and what; families get a confirmation; failures are explained; nothing leaks", async () => {
+  const enquiry = { animalId: "any", intent: "reserve", sexPreference: "female", name: "Sam Lee", email: "sam@example.com", phone: "", deliveryArea: "LS1",
+    experience: "no", children: "no", consent: true };
+  // Status before anything is chosen: the Netlify NOTIFY_EMAIL is used, the domain sender is ready.
+  let a = await call("GET", "/api/admin/alerts", undefined, { auth: true });
+  assert.equal(a.status, 200);
+  assert.deepEqual([a.body.status.key, a.body.status.to, a.body.status.domain, a.body.status.ready], [true, "owner@example.com", true, true]);
+  assert.equal(a.body.prefs.enquiries, true);
+  assert.equal((await call("GET", "/api/admin/alerts")).status, 403, "dashboard only");
+
+  // Bad addresses are refused, good ones cleaned up.
+  const bad = await call("PUT", "/api/admin/alerts", { to: "me@example.com, not-an-email", enquiries: true }, { auth: true });
+  assert.equal(bad.status, 422); assert.match(bad.body.fields.to, /not-an-email/);
+  const good = await call("PUT", "/api/admin/alerts", { to: " Breeder@Example.com; helper@example.com ", enquiries: true, messages: true, stories: true, confirm: true }, { auth: true });
+  assert.equal(good.status, 200); assert.equal(good.body.prefs.to, "breeder@example.com, helper@example.com");
+
+  // An enquiry: one alert to both owner addresses (Reply goes to the family, button opens the dashboard), one confirmation to the family.
+  sent.length = 0;
+  assert.equal((await call("POST", "/api/public/applications", enquiry)).status, 200);
+  const alert = sent.find(m => m.to.includes("breeder@example.com"));
+  assert.ok(alert, "owner alerted");
+  assert.deepEqual(alert.to, ["breeder@example.com", "helper@example.com"]);
+  assert.equal(alert.subject, "New enquiry: Sam Lee wants to reserve a kitten");
+  assert.equal(alert.reply_to, "sam@example.com");
+  assert.match(alert.html, /https:\/\/pawfamily\.test\/admin\/#applications/);
+  assert.match(alert.html, /No, first kitten/); assert.match(alert.text, /Male or female: Female/);
+  const confirm = sent.find(m => m.to.includes("sam@example.com"));
+  assert.ok(confirm, "family gets a confirmation");
+  assert.match(confirm.subject, /We've received your kitten enquiry/); assert.match(confirm.text, /Hi Sam,/);
+  assert.equal(sent.length, 2);
+  let last = (await call("GET", "/api/admin/alerts", undefined, { auth: true })).body.last;
+  assert.equal(last.sent, true); assert.equal(last.kind, "enquiries");
+
+  // A message
+  sent.length = 0;
+  await call("POST", "/api/public/messages", { name: "Ava", email: "ava@example.com", topic: "delivery", message: "Do you deliver to York?" });
+  assert.equal(sent.find(m => m.to.includes("breeder@example.com")).subject, "New message from Ava");
+  assert.match(sent.find(m => m.to.includes("breeder@example.com")).text, /Topic: Delivery/);
+
+  // Switched off: no owner alert for enquiries; no family confirmation.
+  await call("PUT", "/api/admin/alerts", { to: "breeder@example.com", enquiries: false, messages: true, stories: true, confirm: false }, { auth: true });
+  sent.length = 0;
+  assert.equal((await call("POST", "/api/public/applications", { ...enquiry, name: "Kai", email: "kai@example.com" })).status, 200);
+  assert.equal(sent.length, 0, "nothing sent when both are switched off");
+
+  // Test email, then a Resend refusal explained in plain words; the enquiry itself still saves.
+  await call("PUT", "/api/admin/alerts", { to: "breeder@example.com", enquiries: true, messages: true, stories: true, confirm: false }, { auth: true });
+  sent.length = 0;
+  const t = await call("POST", "/api/admin/alerts/test", undefined, { auth: true });
+  assert.equal(t.status, 200); assert.equal(sent[0].subject, "Test alert from your Pawfamily dashboard");
+  resendRefuses = [403, JSON.stringify({ message: "You can only send testing emails to your own email address (x@y.com)." })];
+  const refused = await call("POST", "/api/admin/alerts/test", undefined, { auth: true });
+  assert.equal(refused.status, 502); assert.match(refused.body.error || refused.text, /only send to your Resend account's own email/);
+  assert.equal((await call("POST", "/api/public/applications", { ...enquiry, name: "Lee", email: "lee@example.com" })).status, 200, "a failed email never fails the enquiry");
+  last = (await call("GET", "/api/admin/alerts", undefined, { auth: true })).body.last;
+  assert.equal(last.sent, false); assert.match(last.reason, /Resend/);
+  resendRefuses = [401, JSON.stringify({ message: "API key is invalid" })];
+  assert.match((await call("POST", "/api/admin/alerts/test", undefined, { auth: true })).text, /key isn't valid/);
+  resendRefuses = null;
+
+  // Alert addresses never reach the website or the share pages.
+  const pub = await call("GET", "/api/public/site");
+  assert.ok(!pub.text.includes("breeder@example.com") && !pub.text.includes("helper@example.com"));
+  assert.equal((await call("PUT", "/api/admin/alerts", { to: "a@b.co" })).status, 403);
 });

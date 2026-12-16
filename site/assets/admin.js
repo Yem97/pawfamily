@@ -84,7 +84,7 @@ async function vOverview() {
       <a class="stat" href="#applications"><b>${s.applications.reserved + s.applications.paid}</b><span>Reserved or paid, to deliver</span></a></div>
     ${me.source === "netlify" ? `<div class="setup-note"><b>You're signed in with the temporary password.</b> Set your own email and password in <a class="link" href="#settings">Settings → Security</a>. It takes a minute.</div><br>` : ""}
     ${s.stories.pending ? `<div class="setup-note"><b>${s.stories.pending} happy tail${s.stories.pending === 1 ? "" : "s"} waiting for your approval.</b> <a class="link" href="#stories">Review now</a></div><br>` : ""}
-    ${!s.email.owner ? `<div class="setup-note">Email alerts are off, so you won't be emailed about new enquiries. Check here regularly, or set up email (see docs/SETUP.md).</div><br>` : ""}
+    ${!s.email.owner ? `<div class="setup-note"><b>Email alerts are off,</b> so you won't hear about new enquiries until you open this dashboard. <a class="link" href="#settings" data-goto-alerts>Turn on email alerts</a></div><br>` : ""}
     ${!settings.email || !settings.town ? `<div class="setup-note">Finish your setup: add your contact email and town in <a class="link" href="#settings">Settings</a> so families can find you.</div><br>` : ""}
     <div class="box"><h2>Latest enquiries <a class="link" href="#applications">View all</a></h2>
       ${s.recentApplications.length ? `<ul class="list">${s.recentApplications.map(a => `<li class="text${a.read ? " is-read" : " unread"}"><div>${readMark(a)}<b class="t">${esc(a.name)}</b> <span class="pill ${esc(a.status)}">${esc(LABELS.appStatus[a.status])}</span>
@@ -454,6 +454,7 @@ async function vSettings() {
     <div class="box"><h2>Appearance</h2><div class="pad"><div class="theme-pick" role="group" aria-label="Theme">
       <button type="button" data-theme-set="auto">Auto</button><button type="button" data-theme-set="light">Light</button><button type="button" data-theme-set="dark">Dark</button></div>
       <p class="hint mt-s">Auto follows your phone or computer (dark at night if it's set that way). Saved on this device only. Visitors pick their own with the sun/moon button.</p></div></div>
+    <div class="box" id="alertsBox"><h2>Email alerts</h2><div class="pad" id="alertsPad"><div class="loading" role="status"><div class="spinner"></div></div></div></div>
     <div class="box"><div class="pad"><form class="stack" id="${f}" novalidate>
       <fieldset><legend>Your business</legend>
         <div class="row2">${inp("rescueName", "Business name", {}, 'maxlength="60"')}${inp("tagline", "Tagline", { optional: true }, 'maxlength="120"')}</div>
@@ -475,6 +476,7 @@ async function vSettings() {
       <div><button class="btn" type="submit">Save settings</button></div></form></div></div>
     <div class="box" id="securityBox"><h2>Security: sign-in email and password</h2><div class="pad" id="securityPad"><div class="loading" role="status"><div class="spinner"></div></div></div></div>`);
   renderSecurity();
+  renderAlerts();
   wireCurrency(f);
   const form = $("#" + f);
   form.addEventListener("submit", async e => {
@@ -482,6 +484,56 @@ async function vSettings() {
     const btn = $("button[type=submit]", form); busy(btn, true); formError(form, "");
     try { settings = (await guarded(() => A("/api/admin/settings", { method: "PUT", body: settingsBody(form) }))).settings; busy(btn, false); showFieldErrors(form, {}); toast("Settings saved"); renderBrand(); }
     catch (err) { busy(btn, false); showFieldErrors(form, err.fields); formError(form, err.message); }
+  });
+}
+
+/* ---------------- email alerts ---------------- */
+function alertState(st) {
+  if (!st.key) return ["off", "Not connected yet", "Email needs a free Resend account and one key in Netlify. Follow the steps below once; it takes about 10 minutes."];
+  if (!st.to) return ["warn", "Almost there", "Email is connected. Add the address alerts should go to, then save."];
+  return ["on", "Alerts are on", `New enquiries and messages are emailed to ${st.to}.`];
+}
+let scrollToAlerts = false;
+async function renderAlerts() {
+  const pad = $("#alertsPad"); if (!pad) return;
+  let d;
+  try { d = await guarded(() => A("/api/admin/alerts")); } catch (err) { pad.innerHTML = `<div class="form-error" role="alert">${esc(err.message)}</div>`; return; }
+  if (!d || !$("#alertsPad")) return;
+  const { prefs, status: st, last } = d, f = "alerts";
+  const [cls, title, text] = alertState(st);
+  const chk = (name, label, hint = "", disabled = false) => `<label class="checkline"><input type="checkbox" name="${name}" ${prefs[name] ? "checked" : ""} ${disabled ? "disabled" : ""}><span>${label}${hint ? `<span class="hint d-block">${hint}</span>` : ""}</span></label>`;
+  const lastLine = last ? `<p class="alert-last ${last.sent ? "ok" : "bad"}" id="alertLast">${last.sent ? "✓ Last email sent" : "✗ Last email failed"} ${esc(fmtDateTime(last.at))}: ${esc(last.subject)}${last.sent ? "" : `<br><b>Why:</b> ${esc(last.reason)}`}</p>` : `<p class="hint" id="alertLast">No alert emails sent yet.</p>`;
+  pad.innerHTML = `<div class="alert-status ${cls}" role="status"><i aria-hidden="true"></i><div><b>${title}</b><span>${esc(text)}</span></div></div>
+    <form class="stack mt-m" id="${f}" novalidate>
+      ${field(f, "to", "Send alerts to", `<input <CONTROL type="text" inputmode="email" autocomplete="email" maxlength="600" value="${esc(prefs.to || st.to || "")}" placeholder="you@example.com">`, { hint: "Your own email. To alert more than one person, separate the addresses with commas." })}
+      <fieldset><legend class="hint">Email me when…</legend><div class="stack-s">
+        ${chk("enquiries", "A family sends an enquiry (reserve or adopt)")}
+        ${chk("messages", "Someone sends a message from the Contact page")}
+        ${chk("stories", "A family shares a happy tail for approval")}</div></fieldset>
+      <fieldset><legend class="hint">Families</legend>
+        ${chk("confirm", "Send families a short \"We've received your enquiry\" email", st.domain ? "Sent from " + esc(st.from) + ". Replies come to your public email." : "Starts working once pawfamilyrehoming.com is verified in Resend (step 4 below). Until then, nothing is sent to families.")}</fieldset>
+      <div class="btn-row"><button class="btn" type="submit">Save alerts</button><button class="btn light" type="button" id="alertTest" ${st.key ? "" : "disabled"}>Send a test email</button></div>
+      ${lastLine}
+    </form>
+    <details class="setup-steps mt-m" ${st.key ? "" : "open"}><summary>How to connect email${st.key ? " (done)" : " (one-time, about 10 minutes)"}</summary><ol>
+      <li><b>Create a free account</b> at resend.com, using the email you want alerts sent to.</li>
+      <li><b>In Resend, open API Keys → Create API key</b> (permission: Sending access). Copy it. Don't paste it in chat or anywhere else.</li>
+      <li><b>In Netlify:</b> Site configuration → Environment variables → Add a variable. Key <code>RESEND_API_KEY</code>, value: the key, scope Production, mark it secret. Then Deploys → Trigger deploy. Come back here and press <b>Send a test email</b>.</li>
+      <li><b>So emails can also go to families:</b> in Resend → Domains → Add domain → <code>pawfamilyrehoming.com</code>. Add the records it shows in Porkbun → DNS (keep the existing email-forwarding records). When it says Verified, add <code>MAIL_FROM</code> in Netlify with the value <code>Pawfamily &lt;hello@pawfamilyrehoming.com&gt;</code> and redeploy.</li>
+    </ol><p class="hint">Until step 4 is done, Resend only delivers to the email you signed up with, so use that address above.</p></details>`;
+  if (scrollToAlerts) { scrollToAlerts = false; $("#alertsBox").scrollIntoView({ block: "start" }); }
+  const form = $("#" + f);
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const btn = $("button[type=submit]", form); busy(btn, true); formError(form, "");
+    const body = { to: form.to.value, enquiries: form.enquiries.checked, messages: form.messages.checked, stories: form.stories.checked, confirm: form.confirm.checked };
+    try { await guarded(() => A("/api/admin/alerts", { method: "PUT", body })); toast("Alert settings saved"); refreshCounts().catch(() => {}); renderAlerts(); }
+    catch (err) { busy(btn, false); showFieldErrors(form, err.fields); formError(form, err.message); }
+  });
+  $("#alertTest").addEventListener("click", async e => {
+    const btn = e.currentTarget; busy(btn, true, "Sending…"); formError(form, "");
+    try { const r = await guarded(() => A("/api/admin/alerts/test", { method: "POST" })); toast(`Test email sent to ${r.to}. Check your inbox (and spam).`); renderAlerts(); }
+    catch (err) { busy(btn, false); formError(form, err.message); }
   });
 }
 
@@ -655,6 +707,7 @@ document.addEventListener("click", e => {
   // on a computer the details start open, and that alone must not mark everything as read.
   const sum = e.target.closest("details[data-open-read] > summary");
   if (sum && !sum.parentElement.open) { const [kind, id] = sum.parentElement.dataset.openRead.split(":"); act(() => setRead(kind, id, true, { quiet: true })); return; }
+  if (e.target.closest("a[data-goto-alerts]")) scrollToAlerts = true;
   const go = e.target.closest("a[data-go-unread]");
   if (go) { readFilter[go.dataset.goUnread] = "unread"; if (go.dataset.goUnread === "applications") appFilter = "all"; return; }
   const b = e.target.closest("button"); if (!b) return;

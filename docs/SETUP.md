@@ -42,11 +42,12 @@ Then go to **Deploys → Trigger deploy → Deploy site**, because new variables
 ## 4. Email alerts (optional, recommended)
 
 1. Create a free account at **resend.com**, using the same email you want alerts sent to.
-2. Create an API key and add it as `RESEND_API_KEY`. Set `NOTIFY_EMAIL` to that same email.
-3. Redeploy. Until a domain is verified in Resend, alerts can only go to the Resend account's own email address, which is fine for owner alerts.
-4. After buying `pawfamilyrehoming.com`, verify it in Resend (Domains), then set `MAIL_FROM` to an address at that domain.
+2. Create an API key (Sending access) and add it in Netlify as `RESEND_API_KEY` (Production, secret). Redeploy.
+3. In the dashboard: **Settings → Email alerts**. Enter where alerts go (several addresses: separate with commas), tick what to be emailed about (enquiries, messages, happy tails), save, and press **Send a test email**. If it fails, the dashboard says why in plain words. (`NOTIFY_EMAIL` in Netlify still works as a fallback address.)
+4. Until the domain is verified, Resend only delivers to the Resend account's own email, which is fine for owner alerts.
+5. To also send families a "We've received your enquiry" email: in Resend → Domains, add `pawfamilyrehoming.com` and add the records it shows in **Porkbun → DNS** (they sit on `send.` and `resend._domainkey`, so the existing email-forwarding MX records stay). When it shows Verified, set `MAIL_FROM` to `Pawfamily <hello@pawfamilyrehoming.com>` and redeploy. Turn this off any time in Settings → Email alerts.
 
-Even without email, every enquiry and message is saved in the dashboard.
+Alerts contain the family's answers, an **Open in your dashboard** button, and pressing **Reply** answers the family directly. Emails are sent after the family's page has already confirmed, so a slow email never delays them, and a failed email never loses an enquiry. Even without email, every enquiry and message is saved in the dashboard.
 
 ## 4b. Waiting-list alerts to the public
 
@@ -95,8 +96,8 @@ Dashboard → **Backup → Download backup**, once a month. The file contains ad
 npm install
 ADMIN_EMAIL=you@example.com ADMIN_PASSWORD_HASH='scrypt$…' SESSION_SECRET=$(openssl rand -base64 32) npm run dev
 # http://localhost:8888  (data saved in .data/, which is git-ignored)
-npm test           # 29 API tests
-npm run test:e2e   # 34 browser checks (needs Playwright)
+npm test           # 30 API tests
+npm run test:e2e   # 35 browser checks (needs Playwright)
 ```
 
 ## Before taking enquiries (UK)
