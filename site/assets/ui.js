@@ -15,7 +15,7 @@ export const LABELS = {
   traits: { "good-with-cats": "Good with cats", "good-with-dogs": "Good with dogs", "good-with-children": "Good with children", "indoor-only": "Indoor only",
     "needs-garden": "Needs a garden", shy: "Shy at first", playful: "Playful", "lap-cat": "Loves a lap", "pair-bonded": "Must go with a friend", "special-needs": "Special needs" },
   health: { "vet-checked": "Vet health check", vaccinated: "Vaccinated", microchipped: "Microchipped", neutered: "Neutered / spayed", "flea-wormed": "Flea and worm treated" },
-  appStatus: { new: "New", chatting: "Chatting", reserved: "Reserved", paid: "Paid in full", delivered: "Delivered", declined: "Declined" },
+  appStatus: { new: "Not started", chatting: "Chatting", reserved: "Reserved", paid: "Paid in full", delivered: "Delivered", declined: "Declined" },
   topic: { general: "General question", kittens: "Our kittens", reserving: "Reserving a kitten", delivery: "Delivery", litters: "Upcoming litters" },
   intent: { reserve: "Reserve a kitten", adopt: "Adopt an available kitten" },
   sexPref: { female: "Female", male: "Male", "no-preference": "No preference" },
@@ -60,7 +60,7 @@ export const imgUrl = (id, thumb = false) => `/api/images/${encodeURIComponent(i
 /** True when the phone layout is active (matches the CSS breakpoint). */
 export const isPhone = () => matchMedia("(max-width: 760px)").matches;
 
-export const LOGO = `<svg class="mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path fill="#1e1d20" d="M24 42.5S6.5 32 4.4 20.6C3 12.9 8.2 6.5 15 6.5c3.9 0 6.9 2 9 5 2.1-3 5.1-5 9-5 6.8 0 12 6.4 10.6 14.1C41.5 32 24 42.5 24 42.5z"/><g fill="#e9bcb9"><ellipse cx="24" cy="27.5" rx="5.6" ry="4.6"/><circle cx="16.6" cy="21" r="2.4"/><circle cx="20.6" cy="17" r="2.4"/><circle cx="27.4" cy="17" r="2.4"/><circle cx="31.4" cy="21" r="2.4"/></g></svg>`;
+export const LOGO = `<svg class="mark" viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path class="mark-heart" fill="#1e1d20" d="M24 42.5S6.5 32 4.4 20.6C3 12.9 8.2 6.5 15 6.5c3.9 0 6.9 2 9 5 2.1-3 5.1-5 9-5 6.8 0 12 6.4 10.6 14.1C41.5 32 24 42.5 24 42.5z"/><g fill="#e9bcb9"><ellipse cx="24" cy="27.5" rx="5.6" ry="4.6"/><circle cx="16.6" cy="21" r="2.4"/><circle cx="20.6" cy="17" r="2.4"/><circle cx="27.4" cy="17" r="2.4"/><circle cx="31.4" cy="21" r="2.4"/></g></svg>`;
 export const PAW = `<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><g fill="currentColor"><ellipse cx="24" cy="30" rx="9" ry="7.5"/><circle cx="12.5" cy="20" r="4"/><circle cx="19" cy="13" r="4"/><circle cx="29" cy="13" r="4"/><circle cx="35.5" cy="20" r="4"/></g></svg>`;
 
 /** Photo block with graceful empty and error states. */
@@ -166,3 +166,8 @@ export async function resizeImage(file, max = 1600, quality = 0.82) {
   g.drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas.toDataURL("image/jpeg", quality);
 }
+
+/* The sun/moon button. assets/theme.js does the switching (clicks are picked up anywhere on the page). */
+export const THEME_BTN = `<button class="theme-btn" type="button" data-theme-toggle aria-label="Switch light or dark theme" title="Light or dark">
+  <svg class="moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20.5 14.5A8.5 8.5 0 019.5 3.5a8.5 8.5 0 1011 11z"/></svg>
+  <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2v2.2M12 19.8V22M2 12h2.2M19.8 12H22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg></button>`;

@@ -166,6 +166,20 @@ await admin.screenshot({ path: path.join(SHOTS, "07-admin-overview.png") });
 await admin.goto(BASE + "/admin/#applications"); await admin.waitForSelector("[data-app-status]");
 const appId = await admin.getAttribute("[data-app-status]", "data-app-status");
 const today = new Date().toISOString().slice(0, 10);
+// Read / unread: a new enquiry is highlighted, and having its details open on a computer doesn't count as reading it.
+const appRow = `[data-row="applications:${appId}"]`;
+assert.ok(await admin.isVisible(`${appRow}.unread .unread-dot`), "new enquiry is shown as unread");
+assert.match(await admin.textContent('.a-nav a[href="#applications"] .badge'), /1/);
+await admin.goto(BASE + "/admin/#overview"); await admin.goto(BASE + "/admin/#applications"); await admin.waitForSelector(appRow);
+assert.ok(await admin.isVisible(`${appRow}.unread`), "still unread after just looking at the page");
+// Search
+await admin.fill("#q-applications", "nobody-like-this"); await admin.waitForSelector("#noHits:not([hidden])");
+assert.ok(!(await admin.isVisible(appRow)), "search hides rows that don't match");
+await admin.fill("#q-applications", "SAM@exam"); assert.ok(await admin.isVisible(appRow), "search by email, any case");
+assert.ok(await admin.isHidden("#noHits")); await admin.fill("#q-applications", "");
+// Reply link is a ready email with a subject
+assert.match(await admin.getAttribute(`${appRow} a[href^="mailto:"]`, "href"), /^mailto:sam%40example\.com\?subject=Your%20kitten%20enquiry%20about%20Bluebell/);
+await admin.screenshot({ path: path.join(SHOTS, "08a-admin-enquiry-unread.png") });
 await admin.selectOption(`[data-app-status="${appId}"]`, "reserved"); await admin.fill(`[data-notes="${appId}"]`, "Called Tuesday, wants Bluebell");
 await admin.fill(`#agreedFee-${appId}`, "150"); await admin.fill(`#depositAmount-${appId}`, "50"); await admin.fill(`#depositDate-${appId}`, today); await admin.fill(`#deliveryDate-${appId}`, "2027-01-15");
 await admin.check(`[data-enquiry="${appId}"] [data-doc="contract"]`); await admin.check(`[data-enquiry="${appId}"] [data-doc="vaccination-record"]`);
@@ -173,8 +187,25 @@ await admin.click(`[data-app-save="${appId}"]`); await admin.waitForSelector(".p
 assert.match(await admin.textContent(`[data-enquiry="${appId}"]`), /balance £100/);
 assert.equal(await admin.isChecked(`[data-enquiry="${appId}"] [data-doc="contract"]`), true, "documents checklist saved");
 assert.equal(await admin.inputValue(`#deliveryDate-${appId}`), "2027-01-15");
+assert.ok(await admin.isVisible(`${appRow}.is-read .read-tick`), "working on an enquiry marks it read, and it stays on the page");
+assert.equal(await admin.locator('.a-nav a[href="#applications"] .badge').count(), 0, "no unread badge left");
 await admin.screenshot({ path: path.join(SHOTS, "08-admin-applications.png") });
-await admin.goto(BASE + "/admin/#messages"); await admin.waitForSelector("[data-msg-toggle]"); await admin.click("[data-msg-toggle]"); await admin.waitForSelector(".pill.replied");
+await admin.click('[data-read-filter="applications:unread"]'); await admin.waitForSelector("text=No unread enquiries");
+await admin.click('[data-read-filter="applications:read"]'); await admin.waitForSelector(appRow);
+await admin.click(`${appRow} [data-read-toggle]`); await admin.waitForSelector("text=No enquiries match this filter");
+await admin.click('[data-read-filter="applications:unread"]'); await admin.waitForSelector(`${appRow}.unread`);
+assert.match(await admin.textContent('.a-nav a[href="#applications"] .badge'), /1/, "marked unread again: badge is back");
+await admin.click('[data-read-all="applications"]'); await admin.waitForSelector("text=No unread enquiries");
+await admin.click('[data-read-filter="applications:all"]'); await admin.waitForSelector(`${appRow}.is-read`);
+step("enquiries: unread highlighted, kept after reading, Unread/Read/All, mark unread, mark all read, search, email reply link");
+await admin.goto(BASE + "/admin/#messages"); await admin.waitForSelector("[data-msg-toggle]");
+assert.ok(await admin.isVisible("li.unread .unread-dot"), "new message is unread");
+await admin.evaluate(() => window.addEventListener("click", e => { if (e.target.closest('a[href^="mailto:"]')) e.preventDefault(); }, true)); // don't open a mail app in the test
+await admin.click('li.unread a[href^="mailto:"]'); await admin.waitForSelector("li.is-read .read-tick");
+assert.equal(await admin.locator("li.unread").count(), 0, "replying by email marks it read, in place");
+await admin.waitForFunction(() => !document.querySelector('.a-nav a[href="#messages"] .badge'));
+await admin.reload(); await admin.waitForSelector("li.is-read"); // saved, not just on screen
+await admin.click("[data-msg-toggle]"); await admin.waitForSelector(".pill.replied");
 step("owner sees counts, reserves the enquiry with deposit, balance, delivery date and documents; marks message replied");
 
 // 10. Status change hides pet; story publishes and nav link appears
@@ -386,6 +417,10 @@ await m.click('.a-nav a[href="#more"]'); await m.waitForSelector(".more-links");
 assert.ok(await m.isVisible('.more-links a[href="#settings"]') && await m.isVisible('.more-links a[href="#parents"]') && await m.isVisible('.more-links a[href="#litters"]'));
 await m.click('.a-nav a[href="#applications"]'); await m.waitForSelector("details.app-more");
 assert.equal(await m.$eval("details.app-more", d => d.open), false, "application details start collapsed on phones");
+{ // Opening the details on a phone counts as reading it.
+  const row = m.locator("li.unread:has(details.app-more)").first();
+  if (await row.count()) { await row.locator("summary").click(); await m.waitForFunction(() => document.querySelector("details.app-more[open]")?.closest("li")?.classList.contains("is-read")); }
+}
 await m.click('.a-nav a[href="#pets"]'); await m.waitForSelector(".fab"); await m.click(".fab"); await m.waitForSelector("#pet");
 await m.click("[data-close]");
 step("phone dashboard: bottom nav, More page, collapsed details, floating + Add kitten");
@@ -422,6 +457,34 @@ await m.screenshot({ path: path.join(SHOTS, "16-phone-currency.png") });
 step("currency switched to $: kitten page shows $150 and reservation $50");
 
 await page.goto(BASE + "/"); await page.waitForSelector(".card"); await page.screenshot({ path: path.join(SHOTS, "11-home-full.png"), fullPage: true });
+
+// 20. Light / dark theme
+const bg = pg => pg.evaluate(() => getComputedStyle(document.body).backgroundColor);
+assert.equal(await page.getAttribute("html", "data-theme"), "light");
+assert.equal(await bg(page), "rgb(255, 255, 255)");
+await page.click("header.site [data-theme-toggle]"); await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+await page.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(21, 20, 23)", null, { timeout: 3000 }); // after the short fade
+assert.equal(await page.getAttribute("header.site [data-theme-toggle]", "aria-label"), "Switch to light theme");
+assert.equal(await page.getAttribute('meta[name="theme-color"]', "content"), "#151417");
+await page.reload(); await page.waitForSelector(".card");
+assert.equal(await page.getAttribute("html", "data-theme"), "dark", "choice remembered");
+await page.screenshot({ path: path.join(SHOTS, "20-home-dark.png") });
+await page.goto(BASE + "/adopt/" + petSlug); await page.waitForSelector(".profile h1"); await page.screenshot({ path: path.join(SHOTS, "21-profile-dark.png") });
+await page.goto(BASE + "/how-to-adopt#apply"); await page.waitForSelector("#application"); await page.screenshot({ path: path.join(SHOTS, "22-apply-dark.png") });
+// Auto follows the device: the phone page's Settings has Auto / Light / Dark.
+await m.emulateMedia({ colorScheme: "dark" });
+await m.goto(BASE + "/admin/#settings"); await m.waitForSelector("[data-theme-set]");
+assert.equal(await m.getAttribute('[data-theme-set="auto"]', "aria-pressed"), "true");
+assert.equal(await m.getAttribute("html", "data-theme"), "dark", "auto follows a dark phone");
+await m.emulateMedia({ colorScheme: "light" }); await m.waitForFunction(() => document.documentElement.dataset.theme === "light");
+await m.click('[data-theme-set="dark"]'); assert.equal(await m.getAttribute("html", "data-theme"), "dark");
+await m.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(29, 27, 32)", null, { timeout: 3000 }); // fade finished
+assert.equal(await m.getAttribute('[data-theme-set="dark"]', "aria-pressed"), "true");
+await m.goto(BASE + "/admin/#applications"); await m.waitForSelector("li.text"); await m.screenshot({ path: path.join(SHOTS, "23-phone-enquiries-dark.png") });
+await m.goto(BASE + "/admin/#visitors"); await m.waitForSelector(".stats"); await m.screenshot({ path: path.join(SHOTS, "24-phone-visitors-dark.png"), fullPage: true });
+await m.goto(BASE + "/admin/#settings"); await m.waitForSelector("[data-theme-set]"); await m.click('[data-theme-set="auto"]');
+assert.equal(await m.getAttribute("html", "data-theme"), "light");
+step("light/dark: switch, remembered, auto follows the device, dashboard Appearance setting");
 
 await browser.close(); server.kill();
 if (problems.length) { console.error("\nProblems found:\n" + [...new Set(problems)].join("\n")); process.exit(1); }

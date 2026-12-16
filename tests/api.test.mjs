@@ -173,6 +173,47 @@ test("stories, settings, summary and export", async () => {
   assert.equal(exp.body.animals.length, 1);
 });
 
+test("read / unread: kept after reading, marked by hand, by working on it, or all at once; older records understood", async () => {
+  const msgs = async () => (await call("GET", "/api/admin/messages", undefined, { auth: true })).body.messages;
+  const sum = async () => (await call("GET", "/api/admin/summary", undefined, { auth: true })).body;
+  let list = await msgs();
+  assert.equal(list.length, 5);
+  assert.ok(list.every(m => m.read === false), "new messages arrive unread");
+  assert.equal((await sum()).messages.unread, 5);
+
+  // Mark one read: it stays in the list (nothing disappears), just flips to read.
+  const id = list[0].id;
+  const r = await call("PATCH", `/api/admin/messages/${id}`, { read: true }, { auth: true });
+  assert.equal(r.status, 200); assert.equal(r.body.record.read, true); assert.ok(r.body.record.readAt);
+  list = await msgs();
+  assert.equal(list.length, 5);
+  assert.equal(list.filter(m => !m.read).length, 4);
+  assert.equal((await sum()).messages.unread, 4);
+  // ...and back to unread.
+  assert.equal((await call("PATCH", `/api/admin/messages/${id}`, { read: false }, { auth: true })).body.record.read, false);
+  assert.equal((await call("PATCH", `/api/admin/messages/${id}`, { read: "yes" }, { auth: true })).status, 422);
+  assert.equal((await call("PATCH", `/api/admin/messages/${"0".repeat(24)}`, { read: true }, { auth: true })).status, 404);
+  // Marking it replied counts as reading it.
+  await call("PUT", `/api/admin/messages/${id}`, { status: "replied" }, { auth: true });
+  assert.equal((await msgs()).find(m => m.id === id).read, true);
+  // Mark all as read.
+  const all = await call("POST", "/api/admin/messages/read-all", undefined, { auth: true });
+  assert.equal(all.body.changed, 4);
+  assert.equal((await sum()).messages.unread, 0);
+  assert.equal((await msgs()).length, 5);
+  // Signed-out visitors can't touch it.
+  assert.equal((await call("PATCH", `/api/admin/messages/${id}`, { read: false }, { headers: { "x-requested-with": "pawfamily" } })).status, 401);
+  assert.equal((await call("POST", "/api/admin/messages/read-all", undefined, { headers: { "x-requested-with": "pawfamily" } })).status, 401);
+
+  // Records saved before read/unread existed: unread only while still at the first stage.
+  const { isUnread } = await import("../netlify/functions/api.mjs");
+  assert.equal(isUnread({ status: "new" }), true);
+  assert.equal(isUnread({ status: "chatting" }), false);
+  assert.equal(isUnread({ status: "replied" }), false);
+  assert.equal(isUnread({ status: "new", read: true }), false);
+  assert.equal(isUnread({ status: "paid", read: false }), true);
+});
+
 test("deleting an animal removes its photos; logout clears the cookie", async () => {
   const photo = animal.photos?.[0] || (await call("GET", "/api/admin/animals", undefined, { auth: true })).body.animals[0].photos[0];
   assert.equal((await call("DELETE", `/api/admin/animals/${animal.id}`, undefined, { auth: true })).status, 200);

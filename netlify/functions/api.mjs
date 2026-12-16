@@ -163,7 +163,7 @@ async function submitApplication(req, ctx) {
     if (!a || !["available", "reserved"].includes(a.status)) throw new HttpError(422, "That kitten is no longer listed. Please choose another or 'Any available kitten'.", { animalId: "No longer listed." });
     animalName = a.name;
   } else v.animalId = "any";
-  const rec = { id: newId(), createdAt: nowIso(), status: "new", notes: "", animalName, ...v };
+  const rec = { id: newId(), createdAt: nowIso(), status: "new", read: false, notes: "", animalName, ...v };
   await ctx.data.setJSON(`applications/${sortKey()}_${rec.id}`, rec);
   await limiter.hit();
   await notifyOwner(`New enquiry (${v.intent === "reserve" ? "reserve" : "adopt now"}): ${animalName}`, [
@@ -181,7 +181,7 @@ async function submitMessage(req, ctx) {
   honeypot(body);
   const limiter = await rateLimit(ctx.data, "forms", clientKey(req, ctx.context), 5, 3600e3);
   const v = validate(body, messageSchema);
-  const rec = { id: newId(), createdAt: nowIso(), status: "new", ...v };
+  const rec = { id: newId(), createdAt: nowIso(), status: "new", read: false, ...v };
   await ctx.data.setJSON(`messages/${sortKey()}_${rec.id}`, rec);
   await limiter.hit();
   await notifyOwner(`New message (${v.topic}) from ${v.name}`, [["Name", v.name], ["Email", v.email], ["Phone", v.phone], ["Topic", v.topic], ["Message", v.message]], v.email);
@@ -267,20 +267,41 @@ async function adminImages(req, ctx, id) {
 /** A date that may be in the future (e.g. a planned delivery). */
 const dateAny = v => { const s = String(v ?? "").trim(); if (!s) return [""]; return /^\d{4}-\d{2}-\d{2}$/.test(s) && !Number.isNaN(Date.parse(s)) ? [s] : [undefined, "Enter a valid date."]; };
 
+/* Read / unread. Kept separate from the stage so the owner always sees what she hasn't opened yet. Records from
+   before this existed have no `read` field: they count as unread only while their stage is still "new". */
+export const isUnread = rec => (rec.read === undefined ? rec.status === "new" : rec.read === false);
+const withRead = rec => ({ ...rec, read: !isUnread(rec) });
+
 async function adminRecords(req, ctx, id, { prefix, statuses, plural }) {
   const { data } = ctx;
-  if (req.method === "GET" && !id) return ok({ [plural]: await listRecords(data, prefix) });
+  if (req.method === "GET" && !id) return ok({ [plural]: (await listRecords(data, prefix)).map(withRead) });
+  if (req.method === "POST" && id === "read-all") {
+    let changed = 0;
+    for (const k of await data.listKeys(prefix)) {
+      const rec = await data.getJSON(k);
+      if (rec && isUnread(rec)) { await data.setJSON(k, { ...rec, read: true, readAt: nowIso() }); changed++; }
+    }
+    return ok({ changed });
+  }
   const key = id && /^[a-f0-9]{24}$/.test(id) ? await findByKey(data, prefix, id) : null;
   const existing = key && await data.getJSON(key);
   if (!existing) return fail(404, "Not found.");
+  if (req.method === "PATCH") {
+    const body = await readJson(req, 1024);
+    if (typeof body.read !== "boolean") return fail(422, "Say whether it is read.");
+    const rec = { ...existing, read: body.read, readAt: body.read ? nowIso() : null };
+    await data.setJSON(key, rec);
+    return ok({ record: withRead(rec) });
+  }
   if (req.method === "PUT") {
     const isEnquiry = prefix === "applications/";
     const v = validate(await readJson(req), { status: r.oneOf(statuses, { label: "Status" }), notes: r.text(3000, { label: "Notes" }),
       ...(isEnquiry ? { agreedFee: r.money(), depositAmount: r.money(), depositDate: r.date(), paidInFullDate: r.date(), deliveryDate: dateAny, docs: r.pick(DOCS) } : {}) });
     const rec = { ...existing, status: v.status, ...(isEnquiry ? { notes: v.notes, agreedFee: v.agreedFee, depositAmount: v.depositAmount, depositDate: v.depositDate,
-      paidInFullDate: v.paidInFullDate, deliveryDate: v.deliveryDate, docs: v.docs } : {}), updatedAt: nowIso() };
+      paidInFullDate: v.paidInFullDate, deliveryDate: v.deliveryDate, docs: v.docs } : {}),
+      ...(isUnread(existing) ? { read: true, readAt: nowIso() } : {}), updatedAt: nowIso() };   // working on it means she has read it
     await data.setJSON(key, rec);
-    return ok({ record: rec });
+    return ok({ record: withRead(rec) });
   }
   if (req.method === "DELETE") { await data.delete(key); return ok(); }
   return fail(405, "Method not allowed.");
@@ -328,14 +349,14 @@ async function adminSummary({ data }) {
   const count = (list, s) => list.filter(x => x.status === s).length;
   return ok({
     animals: { total: animals.length, available: count(animals, "available"), reserved: count(animals, "reserved"), adopted: count(animals, "adopted"), hidden: count(animals, "hidden") },
-    applications: { total: applications.length, new: count(applications, "new"), open: applications.filter(a => !["delivered", "declined"].includes(a.status)).length,
+    applications: { total: applications.length, new: count(applications, "new"), unread: applications.filter(isUnread).length, open: applications.filter(a => !["delivered", "declined"].includes(a.status)).length,
       reserved: count(applications, "reserved"), paid: count(applications, "paid") },
-    messages: { total: messages.length, new: count(messages, "new") },
+    messages: { total: messages.length, new: count(messages, "new"), unread: messages.filter(isUnread).length },
     stories: { total: stories.length, published: stories.filter(s => s.published).length, pending: stories.filter(s => s.submitted && !s.published).length },
     waitlist: { total: waitlistCount },
     email: { owner: ownerEmailConfigured(), public: emailConfigured() && Boolean(process.env.MAIL_FROM) },
-    recentApplications: applications.slice(0, 5),
-    recentMessages: messages.slice(0, 5),
+    recentApplications: applications.slice(0, 5).map(withRead),
+    recentMessages: messages.slice(0, 5).map(withRead),
   });
 }
 
