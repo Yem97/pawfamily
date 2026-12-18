@@ -2,7 +2,7 @@
   "name": "pawfamily",
   "version": "1.0.0",
   "private": true,
-  "description": "Pawfamily pet rescue and rehoming website with owner dashboard",
+  "description": "Pawfamily: home-raised kittens website with owner dashboard",
   "type": "module",
   "engines": { "node": ">=20" },
   "scripts": {

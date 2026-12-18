@@ -65,8 +65,8 @@ button { cursor: pointer; }
 /* Pills & chips */
 .pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px; font-size: 12.5px; font-weight: 700; letter-spacing: .02em; white-space: nowrap; }
 .pill::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
-.pill.available, .pill.approved, .pill.adopted, .pill.replied, .pill.published { color: var(--ok); background: var(--ok-bg); }
-.pill.reserved, .pill.reviewing, .pill.home-check, .pill.draft { color: var(--hold); background: var(--hold-bg); }
+.pill.available, .pill.adopted, .pill.replied, .pill.published { color: var(--ok); background: var(--ok-bg); }
+.pill.reserved, .pill.draft { color: var(--hold); background: var(--hold-bg); }
 .pill.hidden-status, .pill.declined { color: var(--done); background: var(--done-bg); }
 .pill.new { color: var(--blush-deep); background: var(--blush-soft); }
 .pill.plain { color: var(--blush-deep); background: var(--blush-soft); }

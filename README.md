@@ -44,7 +44,6 @@ tests/
 docs/
   DESIGN.md            Requirements, architecture, API, security, pre-mortem
   SETUP.md             Go-live steps (environment variables, email, domain)
-archive/               Earlier demos and proposal (not deployed)
 .claude/skills/        Project skills for Claude (see THIRD_PARTY_NOTICES.md)
 ```
 
