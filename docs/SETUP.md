@@ -97,7 +97,7 @@ npm install
 ADMIN_EMAIL=you@example.com ADMIN_PASSWORD_HASH='scrypt$…' SESSION_SECRET=$(openssl rand -base64 32) npm run dev
 # http://localhost:8888  (data saved in .data/, which is git-ignored)
 npm test           # 30 API tests
-npm run test:e2e   # 35 browser checks (needs Playwright)
+npm run test:e2e   # 36 browser checks (needs Playwright)
 ```
 
 ## Before taking enquiries (UK)

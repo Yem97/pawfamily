@@ -78,8 +78,8 @@ async function vOverview() {
   const greeting = new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 18 ? "Good afternoon" : "Good evening";
   shell("overview", `<div class="a-head"><div><h1>${greeting}</h1><p>Here's what's happening at ${esc(settings.rescueName)}.</p></div><button class="btn sm" type="button" data-new-pet>+ Add a kitten</button></div>
     <div class="stats">
-      <a class="stat hl" href="#applications" data-go-unread="applications"><b>${s.applications.unread}</b><span>Unread enquiries</span></a>
-      <a class="stat${s.messages.unread ? " hl" : ""}" href="#messages" data-go-unread="messages"><b>${s.messages.unread}</b><span>Unread messages</span></a>
+      <a class="stat hl" href="#applications"><b>${s.applications.total}</b><span>${s.applications.total === 1 ? "Enquiry" : "Enquiries"} · ${s.applications.unread} new</span></a>
+      <a class="stat${s.messages.unread ? " hl" : ""}" href="#messages"><b>${s.messages.total}</b><span>${s.messages.total === 1 ? "Message" : "Messages"} · ${s.messages.unread} new</span></a>
       <a class="stat" href="#pets"><b>${s.animals.available}</b><span>Kittens available</span></a>
       <a class="stat" href="#applications"><b>${s.applications.reserved + s.applications.paid}</b><span>Reserved or paid, to deliver</span></a></div>
     ${me.source === "netlify" ? `<div class="setup-note"><b>You're signed in with the temporary password.</b> Set your own email and password in <a class="link" href="#settings">Settings → Security</a>. It takes a minute.</div><br>` : ""}
@@ -87,11 +87,11 @@ async function vOverview() {
     ${!s.email.owner ? `<div class="setup-note"><b>Email alerts are off,</b> so you won't hear about new enquiries until you open this dashboard. <a class="link" href="#settings" data-goto-alerts>Turn on email alerts</a></div><br>` : ""}
     ${!settings.email || !settings.town ? `<div class="setup-note">Finish your setup: add your contact email and town in <a class="link" href="#settings">Settings</a> so families can find you.</div><br>` : ""}
     <div class="box"><h2>Latest enquiries <a class="link" href="#applications">View all</a></h2>
-      ${s.recentApplications.length ? `<ul class="list">${s.recentApplications.map(a => `<li class="text${a.read ? " is-read" : " unread"}"><div>${readMark(a)}<b class="t">${esc(a.name)}</b> <span class="pill ${esc(a.status)}">${esc(LABELS.appStatus[a.status])}</span>
+      ${s.recentApplications.length ? `<ul class="list">${s.recentApplications.map(a => `<li class="text${a.read ? "" : " unread"}"><div>${newDot(a)}<b class="t">${esc(a.name)}</b> <span class="pill ${esc(a.status)}">${esc(LABELS.appStatus[a.status])}</span>
         <div class="s">${esc(LABELS.intent[a.intent === "buy" ? "adopt" : a.intent] || "Enquiry")} · ${esc(a.animalName)} · ${esc(fmtDateTime(a.createdAt))}</div></div><div class="ctrl"><a class="btn light sm" href="#applications">Open</a></div></li>`).join("")}</ul>`
         : `<div class="pad muted">No enquiries yet. They'll appear here as soon as someone sends one.</div>`}</div>
     <div class="box"><h2>Latest messages <a class="link" href="#messages">View all</a></h2>
-      ${s.recentMessages.length ? `<ul class="list">${s.recentMessages.map(m => `<li class="text${m.read ? " is-read" : " unread"}"><div>${readMark(m)}<b class="t">${esc(m.name)}</b> <span class="pill ${esc(m.status)}">${esc(MSG_LABEL[m.status] || m.status)}</span>
+      ${s.recentMessages.length ? `<ul class="list">${s.recentMessages.map(m => `<li class="text${m.read ? "" : " unread"}"><div>${newDot(m)}<b class="t">${esc(m.name)}</b> <span class="pill ${esc(m.status)}">${esc(MSG_LABEL[m.status] || m.status)}</span>
         <div class="s">${esc(LABELS.topic[m.topic] || m.topic)} · ${esc(fmtDateTime(m.createdAt))}</div></div><div class="ctrl"><a class="btn light sm" href="#messages">Open</a></div></li>`).join("")}</ul>`
         : `<div class="pad muted">No messages yet.</div>`}</div>`);
 }
@@ -209,22 +209,27 @@ async function petEditor(id) {
   });
 }
 
-/* ---------------- inbox: read / unread (enquiries and messages) ----------------
-   Nothing disappears when it's read. Unread items are tinted blush with a dot; read ones go plain white with a tick.
-   "Unread · Read · All" separates them, and search finds anyone by name, email, phone or kitten. */
+/* ---------------- inbox (enquiries and messages) ----------------
+   Kept deliberately simple: two tabs (New · All), one search box, and on each item just Reply and Open.
+   "New" means not opened yet. Opening or replying marks it read; nothing ever disappears except with Delete. */
 const MSG_LABEL = { new: "Not replied", replied: "Replied" };
 const inbox = { applications: [], messages: [] };
-const readFilter = { applications: "all", messages: "all" };
+const tab = { applications: "all", messages: "all" };
 const searchQ = { applications: "", messages: "" };
-const readMark = x => (x.read ? `<span class="read-tick" title="Read" aria-label="Read">✓</span>` : `<span class="unread-dot" title="Unread" aria-label="Unread"></span>`);
-const byRead = (kind, x) => readFilter[kind] === "all" || (readFilter[kind] === "unread") === !x.read;
-function readChips(kind) {
-  const list = inbox[kind], unread = list.filter(x => !x.read).length;
-  const c = (v, l, n) => `<button type="button" class="chip" data-read-filter="${kind}:${v}" aria-pressed="${readFilter[kind] === v}">${v === "unread" ? `<i class="dot" aria-hidden="true"></i>` : v === "read" ? `<i class="tick" aria-hidden="true">✓</i>` : ""}${l}<span class="c">${n}</span></button>`;
-  return c("all", "All", list.length) + c("unread", "Unread", unread) + c("read", "Read", list.length - unread);
+const NOUN = { applications: ["enquiry", "enquiries"], messages: ["message", "messages"] };
+const plural = (kind, n) => `${n} ${NOUN[kind][n === 1 ? 0 : 1]}`;
+function inboxTools(kind, placeholder) {
+  const list = inbox[kind], fresh = list.filter(x => !x.read).length;
+  const t = (v, l, n) => `<button type="button" class="tab" role="tab" data-tab="${kind}:${v}" aria-selected="${tab[kind] === v}">${v === "new" && n ? `<i class="dot" aria-hidden="true"></i>` : ""}${l} <span class="c">${n}</span></button>`;
+  return `<div class="inbox-bar"><div class="tabs" role="tablist" aria-label="Show">${t("new", "New", fresh)}${t("all", "All", list.length)}</div>
+    <div class="search"><label class="sr-only" for="q-${kind}">Search</label><input id="q-${kind}" type="search" data-search="${kind}" placeholder="${placeholder}" value="${esc(searchQ[kind])}" autocomplete="off" enterkeyhint="search"></div></div>`;
 }
-const inboxTools = (kind, placeholder) => `<div class="inbox-bar"><div class="chips seg" id="readChips" role="group" aria-label="Show read or unread">${readChips(kind)}</div>
-  <div class="search"><label class="sr-only" for="q-${kind}">Search</label><input id="q-${kind}" type="search" data-search="${kind}" placeholder="${placeholder}" value="${esc(searchQ[kind])}" autocomplete="off" enterkeyhint="search"></div></div>`;
+const shownIn = (kind, list) => (tab[kind] === "new" ? list.filter(x => !x.read) : list);
+function emptyText(kind) {
+  const list = inbox[kind];
+  if (!list.length) return kind === "applications" ? "No enquiries yet. When a family sends one on the website, it appears here." : "No messages yet. Messages from the Contact page appear here.";
+  return `Nothing new. You've opened them all. <button type="button" class="link" data-tab="${kind}:all">See all ${plural(kind, list.length)}</button>`;
+}
 const hay = x => esc([x.name, x.email, x.phone, x.animalName, x.message, x.deliveryArea, x.postcode, x.notes].filter(Boolean).join(" ").toLowerCase());
 function applySearch(kind) {
   const q = searchQ[kind].trim().toLowerCase();
@@ -232,78 +237,64 @@ function applySearch(kind) {
   $$("[data-hay]").forEach(li => { const hit = !q || li.dataset.hay.includes(q); li.hidden = !hit; if (hit) shown++; });
   const none = $("#noHits"); if (none) { none.hidden = !q || shown > 0; none.textContent = `Nothing matches "${searchQ[kind].trim()}".`; }
 }
-const digits = p => String(p || "").replace(/[^\d+]/g, "");
-function replyLinks(kind, x) {
+function replyLink(kind, x) {
   const subject = kind === "applications" ? `Your kitten enquiry${x.animalName ? ` about ${x.animalName}` : ""}` : `Re: your message to ${settings.rescueName || "Pawfamily"}`;
   const first = String(x.name || "").trim().split(/\s+/)[0] || "there";
   const mail = `mailto:${encodeURIComponent(x.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(`Hi ${first},\n\nThank you for getting in touch.\n\n`)}`;
-  const tel = digits(x.phone), intl = /^(\+|00)\d{7,}$/.test(tel) ? tel.replace(/^\+|^00/, "") : "";
-  const mark = `data-mark-read="${kind}:${esc(x.id)}"`;
-  return `<a class="btn sm" href="${esc(mail)}" ${mark}>Reply by email</a>${tel ? `<a class="btn light sm" href="tel:${esc(tel)}" ${mark}>Call</a>` : ""}${intl ? `<a class="btn light sm" href="https://wa.me/${esc(intl)}" target="_blank" rel="noopener" ${mark}>WhatsApp</a>` : ""}`;
+  return `<a class="btn sm" href="${esc(mail)}" data-replied="${kind}:${esc(x.id)}">Reply</a>`;
 }
-const readButton = (kind, x) => `<button class="btn light sm" type="button" data-read-toggle="${kind}:${esc(x.id)}" data-read="${x.read ? "0" : "1"}">${x.read ? "Mark as unread" : "Mark as read"}</button>`;
-/* Mark one item read/unread. Quiet mode (opening it, replying) updates the row where it is, so nothing jumps;
-   the buttons re-draw the page so the Unread/Read filter applies straight away. */
-async function setRead(kind, id, read, { quiet = false } = {}) {
-  const x = inbox[kind].find(r => r.id === id); if (!x || x.read === read) return;
-  x.read = read;
-  await A(`/api/admin/${kind}/${id}`, { method: "PATCH", body: { read } });
-  counts[kind] = inbox[kind].filter(r => !r.read).length;
-  if (!quiet) { toast(read ? "Marked as read" : "Marked as unread"); return (kind === "applications" ? vApplications : vMessages)(); }
+const openButton = (kind, x) => `<button class="btn light sm" type="button" data-open="${kind}:${esc(x.id)}" aria-expanded="false" aria-controls="panel-${esc(x.id)}">Open</button>`;
+const newDot = x => (x.read ? "" : `<span class="unread-dot" title="New" aria-label="New"></span>`);
+/* Mark read in place (no redraw, so the open item stays open), then update the tab count and the menu badge. */
+async function markRead(kind, id, extra) {
+  const x = inbox[kind].find(r => r.id === id); if (!x) return;
+  const was = x.read; x.read = true;
+  if (extra) { Object.assign(x, extra); await A(`/api/admin/${kind}/${id}`, { method: "PUT", body: { status: extra.status } }); }
+  else if (!was) await A(`/api/admin/${kind}/${id}`, { method: "PATCH", body: { read: true } });
   const li = $(`[data-row="${CSS.escape(kind + ":" + id)}"]`);
-  if (li) {
-    li.classList.toggle("unread", !read); li.classList.toggle("is-read", read);
-    const m = $(".unread-dot, .read-tick", li); if (m) m.outerHTML = readMark(x);
-    const b = $("[data-read-toggle]", li); if (b) b.outerHTML = readButton(kind, x);
-  }
-  const chips = $("#readChips"); if (chips) chips.innerHTML = readChips(kind);
+  if (li) { li.classList.remove("unread"); $(".unread-dot", li)?.remove(); if (extra?.status) { const pl = $(".pill.new", li); if (pl) { pl.className = "pill replied"; pl.textContent = MSG_LABEL.replied; } } }
+  counts[kind] = inbox[kind].filter(r => !r.read).length;
+  const n = $(`[data-tab="${kind}:new"] .c`); if (n) n.textContent = counts[kind];
+  if (!counts[kind]) $(`[data-tab="${kind}:new"] .dot`)?.remove();
   const badge = $(`.a-nav a[href="#${kind}"] .badge`);
-  if (badge) { if (counts[kind]) { badge.textContent = counts[kind]; badge.setAttribute("aria-label", `${counts[kind]} unread`); } else badge.remove(); }
+  if (badge) { if (counts[kind]) badge.textContent = counts[kind]; else badge.remove(); }
 }
-async function markAllRead(kind) {
-  const { changed } = await A(`/api/admin/${kind}/read-all`, { method: "POST" });
-  toast(changed ? `${changed} marked as read` : "Everything is already read");
-  return (kind === "applications" ? vApplications : vMessages)();
-}
-const markAllButton = kind => (inbox[kind].some(x => !x.read) ? `<button class="btn light sm" type="button" data-read-all="${kind}">Mark all as read</button>` : "");
 
 /* ---------------- enquiries ---------------- */
-let appFilter = "all";
-const OPEN_STAGES = a => !["delivered", "declined"].includes(a.status);
+let reopen = null; // after Save, the enquiry she was working on stays open
 async function vApplications() {
   const list = inbox.applications = (await A("/api/admin/applications")).applications;
   await refreshCounts();
-  const shown = list.filter(a => (appFilter === "all" || (appFilter === "open" ? OPEN_STAGES(a) : a.status === appFilter)) && byRead("applications", a));
-  const chip = (v, l, n) => `<button type="button" class="chip" data-app-filter="${v}" aria-pressed="${appFilter === v}">${l}<span class="c">${n}</span></button>`;
+  const shown = shownIn("applications", list);
   const cur = settings.currency;
   const balance = a => (a.agreedFee !== null && a.agreedFee !== undefined && a.agreedFee !== "" ? Math.max(0, Number(a.agreedFee) - (a.paidInFullDate ? Number(a.agreedFee) : Number(a.depositAmount || 0))) : null);
   const money2 = n => money(n, cur);
   const num = (id, name, label, v) => `<div class="field"><label for="${name}-${id}">${label}</label><input id="${name}-${id}" data-pay="${name}" type="number" min="0" step="1" inputmode="decimal" value="${v ?? ""}"></div>`;
   const date = (id, name, label, v) => `<div class="field"><label for="${name}-${id}">${label}</label><input id="${name}-${id}" data-pay="${name}" type="date" value="${esc(v || "")}"></div>`;
-  shell("applications", `<div class="a-head"><div><h1>Enquiries</h1><p>Reservations and adoption enquiries. Unread ones are highlighted; nothing disappears once read. Families can't see any of this.</p></div>${markAllButton("applications")}</div>
+  shell("applications", `<div class="a-head"><div><h1>Enquiries</h1><p>Families who want to reserve or adopt. Tap Open to see everything and update it.</p></div></div>
     ${inboxTools("applications", "Search name, email, phone or kitten")}
-    <div class="chips stage-chips mt-s" role="group" aria-label="Stage"><span class="hint">Stage:</span>${chip("all", "All stages", list.length)}${chip("open", "Open", list.filter(OPEN_STAGES).length)}${Object.entries(LABELS.appStatus).map(([v, l]) => chip(v, l, list.filter(a => a.status === v).length)).join("")}</div><br>
-    <div class="box">${shown.length ? `<ul class="list">${shown.map(a => { const id = esc(a.id), bal = balance(a); return `<li class="text${a.read ? " is-read" : " unread"}" data-enquiry="${id}" data-row="applications:${id}" data-hay="${hay(a)}"><div>
-      ${readMark(a)}<b class="t">${esc(a.name)}</b> <span class="pill ${esc(a.status)}">${esc(LABELS.appStatus[a.status] || a.status)}</span> ${a.intent ? `<span class="pill plain">${esc(LABELS.intent[a.intent === "buy" ? "adopt" : a.intent])}</span>` : ""}
-      <div class="s">${esc(a.animalName)} · received ${esc(fmtDateTime(a.createdAt))}${bal !== null ? ` · ${bal === 0 ? "paid in full" : `balance ${esc(money2(bal))}`}` : ""}</div>
-      <div class="reply-row">${replyLinks("applications", a)}${readButton("applications", a)}</div>
-      <details class="app-more" data-open-read="applications:${id}" ${isPhone() ? "" : "open"}><summary>Show details, payments &amp; delivery</summary>
-      <dl class="kv"><dt>Email</dt><dd>${esc(a.email)}</dd>${a.phone ? `<dt>Phone</dt><dd>${esc(a.phone)}</dd>` : ""}
+    <div class="box mt-s">${shown.length ? `<ul class="list">${shown.map(a => { const id = esc(a.id), bal = balance(a); return `<li class="text inbox-item${a.read ? "" : " unread"}" data-enquiry="${id}" data-row="applications:${id}" data-hay="${hay(a)}"><div>
+      <div class="inbox-top">${newDot(a)}<b class="t">${esc(a.name)}</b> <span class="pill ${esc(a.status)}">${esc(LABELS.appStatus[a.status] || a.status)}</span></div>
+      <div class="s">${esc(LABELS.intent[a.intent === "buy" ? "adopt" : a.intent] || "Enquiry")} · ${esc(a.animalName)} · ${esc(fmtDateTime(a.createdAt))}${bal !== null ? ` · ${bal === 0 ? "paid in full" : `balance ${esc(money2(bal))}`}` : ""}</div>
+      <div class="reply-row">${replyLink("applications", a)}${openButton("applications", a)}</div>
+      <div class="panel" id="panel-${id}" hidden>
+      <dl class="kv"><dt>Email</dt><dd>${esc(a.email)}</dd>${a.phone ? `<dt>Phone</dt><dd><a href="tel:${esc(String(a.phone).replace(/[^\d+]/g, ""))}">${esc(a.phone)}</a></dd>` : ""}
         <dt>Delivery area</dt><dd>${esc(a.deliveryArea || a.postcode || "—")}</dd>
         <dt>Male or female</dt><dd>${esc(LABELS.sexPref[a.sexPreference] || "—")}</dd>
         <dt>Experience</dt><dd>${esc(a.experience === "yes" ? "Yes" : a.experience === "no" ? "No, first kitten" : "—")}${a.experienceDetails ? `: ${esc(a.experienceDetails)}` : ""}</dd>
         <dt>Children</dt><dd>${esc(a.children === "yes" ? `Yes${a.childrenAges ? ` (${a.childrenAges})` : ""}` : a.children === "no" ? "No" : "—")}</dd>
         ${a.otherPets ? `<dt>Other pets</dt><dd>${esc(a.otherPets)}</dd>` : ""}</dl>
       ${a.message ? `<div class="msg">${esc(a.message)}</div>` : ""}
+      <div class="field stage-field"><label for="as-${id}">Stage</label><select id="as-${id}" data-app-status="${id}">${Object.entries(LABELS.appStatus).map(([v, l]) => `<option value="${v}" ${a.status === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
       <div class="pay-grid">${num(id, "agreedFee", `Agreed kitten fee (${esc(cur)})`, a.agreedFee)}${num(id, "depositAmount", `Deposit / reservation paid (${esc(cur)})`, a.depositAmount)}
         ${date(id, "depositDate", "Deposit date", a.depositDate)}${date(id, "paidInFullDate", "Paid in full on", a.paidInFullDate)}${date(id, "deliveryDate", "Delivery date", a.deliveryDate)}</div>
       <fieldset class="docs"><legend class="hint">Documents handed over</legend><div class="checks">${Object.entries(LABELS.docs).map(([k, l]) => `<label class="checkline"><input type="checkbox" data-doc="${k}" ${(a.docs || []).includes(k) ? "checked" : ""}><span>${esc(l)}</span></label>`).join("")}</div></fieldset>
-      <div class="notes"><label class="hint" for="n-${id}">Private notes</label><textarea id="n-${id}" data-notes="${id}" maxlength="3000" placeholder="Chat notes, delivery address, anything to remember…">${esc(a.notes || "")}</textarea></div></details></div>
-      <div class="ctrl"><label class="sr-only" for="as-${id}">Stage</label><select id="as-${id}" data-app-status="${id}">${Object.entries(LABELS.appStatus).map(([v, l]) => `<option value="${v}" ${a.status === v ? "selected" : ""}>${l}</option>`).join("")}</select>
-        <button class="btn sm" type="button" data-app-save="${id}">Save</button><button class="btn danger sm" type="button" data-app-delete="${id}">Delete</button></div></li>`; }).join("")}</ul>`
-      : `<div class="pad muted">${list.length ? (readFilter.applications === "unread" ? "No unread enquiries. You're all caught up." : "No enquiries match this filter.") : "No enquiries yet. When someone sends one on the website, it appears here (and in your email if alerts are set up)."}</div>`}
+      <div class="notes"><label class="hint" for="n-${id}">Private notes</label><textarea id="n-${id}" data-notes="${id}" maxlength="3000" placeholder="Chat notes, delivery address, anything to remember…">${esc(a.notes || "")}</textarea></div>
+      <div class="btn-row"><button class="btn sm" type="button" data-app-save="${id}">Save</button><button class="btn danger sm" type="button" data-app-delete="${id}">Delete</button></div></div></div></li>`; }).join("")}</ul>`
+      : `<div class="pad muted">${emptyText("applications")}</div>`}
       <div class="pad muted" id="noHits" hidden></div></div>`);
   applySearch("applications");
+  if (reopen) { const b = $(`[data-open="applications:${CSS.escape(reopen)}"]`); reopen = null; if (b) b.click(); }
 }
 
 /* ---------------- parents & litters ---------------- */
@@ -387,16 +378,19 @@ function litterEditor(id) {
 async function vMessages() {
   const list = inbox.messages = (await A("/api/admin/messages")).messages;
   await refreshCounts();
-  const shown = list.filter(m => byRead("messages", m));
-  shell("messages", `<div class="a-head"><div><h1>Messages</h1><p>From the contact form. Unread ones are highlighted. Reply, then mark as replied.</p></div>${markAllButton("messages")}</div>
-    ${inboxTools("messages", "Search name, email, phone or message")}<br>
-    <div class="box">${shown.length ? `<ul class="list">${shown.map(m => `<li class="text${m.read ? " is-read" : " unread"}" data-row="messages:${esc(m.id)}" data-hay="${hay(m)}"><div>${readMark(m)}<b class="t">${esc(m.name)}</b> <span class="pill ${esc(m.status)}">${esc(MSG_LABEL[m.status] || m.status)}</span>
+  const shown = shownIn("messages", list);
+  shell("messages", `<div class="a-head"><div><h1>Messages</h1><p>From the Contact page. Tap Open to read the whole message.</p></div></div>
+    ${inboxTools("messages", "Search name, email, phone or message")}
+    <div class="box mt-s">${shown.length ? `<ul class="list">${shown.map(m => { const id = esc(m.id); return `<li class="text inbox-item${m.read ? "" : " unread"}" data-row="messages:${id}" data-hay="${hay(m)}"><div>
+      <div class="inbox-top">${newDot(m)}<b class="t">${esc(m.name)}</b> <span class="pill ${esc(m.status)}">${esc(MSG_LABEL[m.status] || m.status)}</span></div>
       <div class="s">${esc(LABELS.topic[m.topic] || m.topic)} · ${esc(fmtDateTime(m.createdAt))}</div>
-      <dl class="kv"><dt>Email</dt><dd>${esc(m.email)}</dd>${m.phone ? `<dt>Phone</dt><dd>${esc(m.phone)}</dd>` : ""}</dl><div class="msg">${esc(m.message)}</div>
-      <div class="reply-row">${replyLinks("messages", m)}${readButton("messages", m)}</div></div>
-      <div class="ctrl"><button class="btn ${m.status === "new" ? "" : "light"} sm" type="button" data-msg-toggle="${esc(m.id)}" data-next="${m.status === "new" ? "replied" : "new"}">${m.status === "new" ? "Mark replied" : "Mark not replied"}</button>
-        <button class="btn danger sm" type="button" data-msg-delete="${esc(m.id)}">Delete</button></div></li>`).join("")}</ul>`
-      : `<div class="pad muted">${list.length ? (readFilter.messages === "unread" ? "No unread messages. You're all caught up." : "No messages match this filter.") : "No messages yet."}</div>`}
+      <p class="preview">${esc(String(m.message || "").slice(0, 140))}${String(m.message || "").length > 140 ? "…" : ""}</p>
+      <div class="reply-row">${replyLink("messages", m)}${openButton("messages", m)}</div>
+      <div class="panel" id="panel-${id}" hidden>
+        <dl class="kv"><dt>Email</dt><dd>${esc(m.email)}</dd>${m.phone ? `<dt>Phone</dt><dd><a href="tel:${esc(String(m.phone).replace(/[^\d+]/g, ""))}">${esc(m.phone)}</a></dd>` : ""}</dl>
+        <div class="msg">${esc(m.message)}</div>
+        <div class="btn-row"><button class="btn danger sm" type="button" data-msg-delete="${id}">Delete</button></div></div></div></li>`; }).join("")}</ul>`
+      : `<div class="pad muted">${emptyText("messages")}</div>`}
       <div class="pad muted" id="noHits" hidden></div></div>`);
   applySearch("messages");
 }
@@ -700,16 +694,10 @@ function confirmStep(btn, run) {
 }
 const act = fn => guarded(fn).catch(err => toast(err.message, { error: true }));
 document.addEventListener("click", e => {
-  // Replying (email, call, WhatsApp) counts as reading it. The link still opens normally.
-  const r = e.target.closest("a[data-mark-read]");
-  if (r) { const [kind, id] = r.dataset.markRead.split(":"); act(() => setRead(kind, id, true, { quiet: true })); return; }
-  // Opening an enquiry's details (on a phone they start closed) counts as reading it. Only a real tap counts:
-  // on a computer the details start open, and that alone must not mark everything as read.
-  const sum = e.target.closest("details[data-open-read] > summary");
-  if (sum && !sum.parentElement.open) { const [kind, id] = sum.parentElement.dataset.openRead.split(":"); act(() => setRead(kind, id, true, { quiet: true })); return; }
+  // Reply opens her email app as normal; it also marks the item read (and a message "Replied").
+  const r = e.target.closest("a[data-replied]");
+  if (r) { const [kind, id] = r.dataset.replied.split(":"); act(() => markRead(kind, id, kind === "messages" ? { status: "replied" } : null)); return; }
   if (e.target.closest("a[data-goto-alerts]")) scrollToAlerts = true;
-  const go = e.target.closest("a[data-go-unread]");
-  if (go) { readFilter[go.dataset.goUnread] = "unread"; if (go.dataset.goUnread === "applications") appFilter = "all"; return; }
   const b = e.target.closest("button"); if (!b) return;
   if (b.hasAttribute("data-close")) { dlg.close(); return; }
   if (b.id === "logout" || b.id === "logoutMore") { act(async () => { await api("/api/auth/logout", { method: "POST" }); me.signedIn = false; location.hash = ""; renderLogin(); toast("Signed out"); }); return; }
@@ -719,19 +707,21 @@ document.addEventListener("click", e => {
   if (b.dataset.statsDays) { statsDays = Number(b.dataset.statsDays); act(vVisitors); return; }
   if (b.dataset.editPet) return petEditor(b.dataset.editPet);
   if (b.dataset.deletePet) return confirmStep(b, () => act(async () => { await A(`/api/admin/animals/${b.dataset.deletePet}`, { method: "DELETE" }); toast("Pet deleted"); vPets(); }));
-  if (b.dataset.appFilter) { appFilter = b.dataset.appFilter; act(vApplications); return; }
-  if (b.dataset.readFilter) { const [kind, v] = b.dataset.readFilter.split(":"); readFilter[kind] = v; act(kind === "applications" ? vApplications : vMessages); return; }
-  if (b.dataset.readToggle) { const [kind, id] = b.dataset.readToggle.split(":"); return act(() => setRead(kind, id, b.dataset.read === "1")); }
-  if (b.dataset.readAll) return act(() => { busy(b, true); return markAllRead(b.dataset.readAll); });
+  if (b.dataset.tab) { const [kind, v] = b.dataset.tab.split(":"); tab[kind] = v; act(kind === "applications" ? vApplications : vMessages); return; }
+  if (b.dataset.open) {
+    const [kind, id] = b.dataset.open.split(":"), panel = $(`#panel-${CSS.escape(id)}`), opening = panel.hidden;
+    panel.hidden = !opening; b.textContent = opening ? "Close" : "Open"; b.setAttribute("aria-expanded", String(opening));
+    if (opening) act(() => markRead(kind, id));
+    return;
+  }
   if (b.dataset.appSave) {
     const id = b.dataset.appSave;
     const li = $(`[data-enquiry="${CSS.escape(id)}"]`);
     const body = { status: $(`[data-app-status="${CSS.escape(id)}"]`).value, notes: $(`[data-notes="${CSS.escape(id)}"]`).value, docs: $$("[data-doc]:checked", li).map(c => c.dataset.doc) };
     $$("[data-pay]", li).forEach(i => { body[i.dataset.pay] = i.value; });
-    return act(async () => { busy(b, true); await A(`/api/admin/applications/${id}`, { method: "PUT", body }); toast("Enquiry updated"); vApplications(); });
+    return act(async () => { busy(b, true); await A(`/api/admin/applications/${id}`, { method: "PUT", body }); toast("Enquiry saved"); reopen = id; vApplications(); });
   }
   if (b.dataset.appDelete) return confirmStep(b, () => act(async () => { await A(`/api/admin/applications/${b.dataset.appDelete}`, { method: "DELETE" }); toast("Enquiry deleted"); vApplications(); }));
-  if (b.dataset.msgToggle) return act(async () => { await A(`/api/admin/messages/${b.dataset.msgToggle}`, { method: "PUT", body: { status: b.dataset.next } }); vMessages(); });
   if (b.dataset.msgDelete) return confirmStep(b, () => act(async () => { await A(`/api/admin/messages/${b.dataset.msgDelete}`, { method: "DELETE" }); toast("Message deleted"); vMessages(); }));
   if (b.dataset.editStory) return storyEditor(b.dataset.editStory === "new" ? null : b.dataset.editStory);
   if (b.dataset.deleteStory) return confirmStep(b, () => act(async () => { await A(`/api/admin/stories/${b.dataset.deleteStory}`, { method: "DELETE" }); toast("Story deleted"); vStories(); }));

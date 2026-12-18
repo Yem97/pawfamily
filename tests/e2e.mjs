@@ -159,54 +159,58 @@ assert.equal(await page.inputValue("#contact-topic"), "delivery");
 await page.fill("#contact-name", "Ava"); await page.fill("#contact-email", "ava@example.com"); await page.fill("#contact-message", "Do you deliver to York?");
 await page.click("#contact button[type=submit]"); await page.waitForSelector("#contactDone"); step("contact form submits with topic preselected");
 
-// 9. Admin sees and processes them
+// 9. Admin sees and processes them: New · All tabs, search, Reply and Open only
 await admin.goto(BASE + "/admin/#overview"); await admin.waitForSelector(".stats");
-assert.match(await admin.textContent(".stat.hl"), /^1/);
+assert.match(await admin.textContent(".stat.hl"), /^1Enquiry · 1 new/, "overview shows the total and how many are new");
 await admin.screenshot({ path: path.join(SHOTS, "07-admin-overview.png") });
-await admin.goto(BASE + "/admin/#applications"); await admin.waitForSelector("[data-app-status]");
+await admin.goto(BASE + "/admin/#applications"); await admin.waitForSelector("[data-app-status]", { state: "attached" });
 const appId = await admin.getAttribute("[data-app-status]", "data-app-status");
 const today = new Date().toISOString().slice(0, 10);
-// Read / unread: a new enquiry is highlighted, and having its details open on a computer doesn't count as reading it.
 const appRow = `[data-row="applications:${appId}"]`;
-assert.ok(await admin.isVisible(`${appRow}.unread .unread-dot`), "new enquiry is shown as unread");
+assert.equal(await admin.locator(".tabs .tab").count(), 2, "only two tabs: New and All");
+assert.equal(await admin.locator(".chip, [data-read-all], [data-read-toggle]").count(), 0, "no stage buttons, no mark-all, no read toggles");
+assert.ok(await admin.isVisible(`${appRow}.unread .unread-dot`), "new enquiry is highlighted");
 assert.match(await admin.textContent('.a-nav a[href="#applications"] .badge'), /1/);
+assert.ok(await admin.isHidden(`#panel-${appId}`), "details stay closed until Open");
+assert.deepEqual(await admin.locator(`${appRow} .reply-row > *`).allTextContents(), ["Reply", "Open"]);
 await admin.goto(BASE + "/admin/#overview"); await admin.goto(BASE + "/admin/#applications"); await admin.waitForSelector(appRow);
-assert.ok(await admin.isVisible(`${appRow}.unread`), "still unread after just looking at the page");
+assert.ok(await admin.isVisible(`${appRow}.unread`), "still new after just looking at the list");
 // Search
 await admin.fill("#q-applications", "nobody-like-this"); await admin.waitForSelector("#noHits:not([hidden])");
 assert.ok(!(await admin.isVisible(appRow)), "search hides rows that don't match");
 await admin.fill("#q-applications", "SAM@exam"); assert.ok(await admin.isVisible(appRow), "search by email, any case");
 assert.ok(await admin.isHidden("#noHits")); await admin.fill("#q-applications", "");
-// Reply link is a ready email with a subject
 assert.match(await admin.getAttribute(`${appRow} a[href^="mailto:"]`, "href"), /^mailto:sam%40example\.com\?subject=Your%20kitten%20enquiry%20about%20Bluebell/);
-await admin.screenshot({ path: path.join(SHOTS, "08a-admin-enquiry-unread.png") });
+await admin.screenshot({ path: path.join(SHOTS, "08a-admin-enquiry-new.png") });
+// Open: shows everything, marks it read (stays in All, leaves New)
+await admin.click(`[data-open="applications:${appId}"]`); await admin.waitForSelector(`#panel-${appId}:not([hidden])`);
+await admin.waitForFunction(s => !document.querySelector(s).classList.contains("unread"), appRow);
+assert.equal(await admin.locator('.a-nav a[href="#applications"] .badge').count(), 0, "badge gone once opened");
+assert.equal(await admin.textContent('[data-tab="applications:new"] .c'), "0");
 await admin.selectOption(`[data-app-status="${appId}"]`, "reserved"); await admin.fill(`[data-notes="${appId}"]`, "Called Tuesday, wants Bluebell");
 await admin.fill(`#agreedFee-${appId}`, "150"); await admin.fill(`#depositAmount-${appId}`, "50"); await admin.fill(`#depositDate-${appId}`, today); await admin.fill(`#deliveryDate-${appId}`, "2027-01-15");
 await admin.check(`[data-enquiry="${appId}"] [data-doc="contract"]`); await admin.check(`[data-enquiry="${appId}"] [data-doc="vaccination-record"]`);
 await admin.click(`[data-app-save="${appId}"]`); await admin.waitForSelector(".pill.reserved");
+await admin.waitForSelector(`#panel-${appId}:not([hidden])`); // stays open after Save
 assert.match(await admin.textContent(`[data-enquiry="${appId}"]`), /balance £100/);
 assert.equal(await admin.isChecked(`[data-enquiry="${appId}"] [data-doc="contract"]`), true, "documents checklist saved");
 assert.equal(await admin.inputValue(`#deliveryDate-${appId}`), "2027-01-15");
-assert.ok(await admin.isVisible(`${appRow}.is-read .read-tick`), "working on an enquiry marks it read, and it stays on the page");
-assert.equal(await admin.locator('.a-nav a[href="#applications"] .badge').count(), 0, "no unread badge left");
 await admin.screenshot({ path: path.join(SHOTS, "08-admin-applications.png") });
-await admin.click('[data-read-filter="applications:unread"]'); await admin.waitForSelector("text=No unread enquiries");
-await admin.click('[data-read-filter="applications:read"]'); await admin.waitForSelector(appRow);
-await admin.click(`${appRow} [data-read-toggle]`); await admin.waitForSelector("text=No enquiries match this filter");
-await admin.click('[data-read-filter="applications:unread"]'); await admin.waitForSelector(`${appRow}.unread`);
-assert.match(await admin.textContent('.a-nav a[href="#applications"] .badge'), /1/, "marked unread again: badge is back");
-await admin.click('[data-read-all="applications"]'); await admin.waitForSelector("text=No unread enquiries");
-await admin.click('[data-read-filter="applications:all"]'); await admin.waitForSelector(`${appRow}.is-read`);
-step("enquiries: unread highlighted, kept after reading, Unread/Read/All, mark unread, mark all read, search, email reply link");
-await admin.goto(BASE + "/admin/#messages"); await admin.waitForSelector("[data-msg-toggle]");
-assert.ok(await admin.isVisible("li.unread .unread-dot"), "new message is unread");
+await admin.click('[data-tab="applications:new"]'); await admin.waitForSelector("text=Nothing new. You've opened them all.");
+await admin.click(".pad [data-tab='applications:all']"); await admin.waitForSelector(appRow);
+await admin.reload(); await admin.waitForSelector(appRow);
+assert.ok(!(await admin.isVisible(`${appRow}.unread`)), "read is saved, and the enquiry is still listed");
+await admin.goto(BASE + "/admin/#overview"); await admin.waitForSelector(".stats");
+assert.match(await admin.textContent(".stat.hl"), /^1Enquiry · 0 new/, "a read enquiry never looks like 0");
+step("enquiries: New/All only, search, Reply/Open, opening marks read, stays listed, saves and stays open; overview shows totals");
+await admin.goto(BASE + "/admin/#messages"); await admin.waitForSelector("li.unread .unread-dot");
+assert.match(await admin.textContent("li.unread .preview"), /Do you deliver to York/);
 await admin.evaluate(() => window.addEventListener("click", e => { if (e.target.closest('a[href^="mailto:"]')) e.preventDefault(); }, true)); // don't open a mail app in the test
-await admin.click('li.unread a[href^="mailto:"]'); await admin.waitForSelector("li.is-read .read-tick");
-assert.equal(await admin.locator("li.unread").count(), 0, "replying by email marks it read, in place");
+await admin.click('li.unread a[href^="mailto:"]'); await admin.waitForSelector("li .pill.replied");
+assert.equal(await admin.locator("li.unread").count(), 0, "Reply marks a message read and replied");
 await admin.waitForFunction(() => !document.querySelector('.a-nav a[href="#messages"] .badge'));
-await admin.reload(); await admin.waitForSelector("li.is-read"); // saved, not just on screen
-await admin.click("[data-msg-toggle]"); await admin.waitForSelector(".pill.replied");
-step("owner sees counts, reserves the enquiry with deposit, balance, delivery date and documents; marks message replied");
+await admin.reload(); await admin.waitForSelector("li .pill.replied"); // saved, not just on screen
+step("messages: preview, Reply marks it replied and read; still listed");
 
 // 10. Status change hides pet; story publishes and nav link appears
 await admin.goto(BASE + "/admin/#pets"); await admin.waitForSelector("[data-pet-status]");
@@ -415,11 +419,11 @@ assert.ok(await m.isVisible(".fab"), "floating add button");
 await m.screenshot({ path: path.join(SHOTS, "13-phone-dashboard.png") });
 await m.click('.a-nav a[href="#more"]'); await m.waitForSelector(".more-links");
 assert.ok(await m.isVisible('.more-links a[href="#settings"]') && await m.isVisible('.more-links a[href="#parents"]') && await m.isVisible('.more-links a[href="#litters"]'));
-await m.click('.a-nav a[href="#applications"]'); await m.waitForSelector("details.app-more");
-assert.equal(await m.$eval("details.app-more", d => d.open), false, "application details start collapsed on phones");
-{ // Opening the details on a phone counts as reading it.
-  const row = m.locator("li.unread:has(details.app-more)").first();
-  if (await row.count()) { await row.locator("summary").click(); await m.waitForFunction(() => document.querySelector("details.app-more[open]")?.closest("li")?.classList.contains("is-read")); }
+await m.click('.a-nav a[href="#applications"]'); await m.waitForSelector(".tabs");
+assert.ok(await m.isHidden(".panel"), "enquiry details start closed on phones");
+{ // Open on a phone shows the details and marks it read.
+  const open = m.locator("li.unread [data-open]").first();
+  if (await open.count()) { const row = await open.getAttribute("data-open"); await open.click(); await m.waitForFunction(r => !document.querySelector(`[data-row="${r}"]`).classList.contains("unread"), row); }
 }
 await m.click('.a-nav a[href="#pets"]'); await m.waitForSelector(".fab"); await m.click(".fab"); await m.waitForSelector("#pet");
 await m.click("[data-close]");
@@ -480,7 +484,7 @@ await m.emulateMedia({ colorScheme: "light" }); await m.waitForFunction(() => do
 await m.click('[data-theme-set="dark"]'); assert.equal(await m.getAttribute("html", "data-theme"), "dark");
 await m.waitForFunction(() => getComputedStyle(document.body).backgroundColor === "rgb(29, 27, 32)", null, { timeout: 3000 }); // fade finished
 assert.equal(await m.getAttribute('[data-theme-set="dark"]', "aria-pressed"), "true");
-await m.goto(BASE + "/admin/#applications"); await m.waitForSelector("li.text"); await m.screenshot({ path: path.join(SHOTS, "23-phone-enquiries-dark.png") });
+await m.goto(BASE + "/admin/#applications"); await m.waitForSelector("li.inbox-item"); await m.screenshot({ path: path.join(SHOTS, "23-phone-enquiries-dark.png") });
 await m.goto(BASE + "/admin/#visitors"); await m.waitForSelector(".stats"); await m.screenshot({ path: path.join(SHOTS, "24-phone-visitors-dark.png"), fullPage: true });
 await m.goto(BASE + "/admin/#settings"); await m.waitForSelector("[data-theme-set]"); await m.click('[data-theme-set="auto"]');
 assert.equal(await m.getAttribute("html", "data-theme"), "light");

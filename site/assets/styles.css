@@ -10,7 +10,7 @@
   --deep: #1e1d20; --on-deep: #f3efed; --on-deep-2: #c9c3c6; --deep-line: #5d5a60;
   --glass: rgb(255 255 255 / .95); --danger-line: #e3c3c1; --hold-line: #ecd9b6; --code-bg: rgb(255 255 255 / .7);
   --chart: #e9bcb9; --chart-now: #a4515a; --chart-track: #f3e3e1;
-  color-scheme: light;
+  color-scheme: only light; /* "only": phones' own forced dark mode must not recolour our light design */
 }
 /* Dark theme: the same blush-and-charcoal look, turned down for night. Used when the visitor picks "Dark",
    or picks "Auto" (the default) and their phone or computer is set to dark. See assets/theme.js. */
@@ -644,24 +644,30 @@ fieldset.radios legend { font-size: 14.5px; font-weight: 600; font-family: var(-
 .chart-bar { fill: var(--chart); } .chart-now { fill: var(--chart-now); } .meter-track { fill: var(--chart-track); } .meter-fill { fill: var(--chart-now); }
 @media (prefers-reduced-motion: no-preference) { body, header.site, .box, .chip, .btn, .theme-btn { transition: background-color .2s, border-color .2s, color .2s; } }
 
-/* ---------------- inbox: read / unread ---------------- */
+/* ---------------- inbox: New · All, Reply · Open ---------------- */
 .list > li.unread { background: var(--blush-soft); box-shadow: inset 4px 0 0 var(--blush-deep); }
 .list > li.unread b.t { font-weight: 800; }
-.list > li.is-read b.t { font-weight: 600; }
-.unread-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--blush-deep); margin-right: 9px; vertical-align: 1px; box-shadow: 0 0 0 3px color-mix(in srgb, var(--blush-deep) 22%, transparent); }
-.read-tick { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--ok-bg); color: var(--ok); font-size: 11px; font-weight: 800; margin-right: 8px; vertical-align: 1px; }
+.unread-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; background: var(--blush-deep); margin-right: 9px; vertical-align: 1px; flex: none; }
+.inbox-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.inbox-top .unread-dot { margin-right: 0; }
 .inbox-bar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
-.chip .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--blush-deep); margin-right: 7px; vertical-align: 1px; }
-.chip .tick { font-style: normal; margin-right: 6px; color: var(--ok); }
-.chip[aria-pressed="true"] .dot { background: var(--blush); }
-.chip[aria-pressed="true"] .tick { color: inherit; }
-.search input { min-height: 42px; width: min(340px, 100vw - 40px); padding: 8px 18px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--white); }
+.tabs { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 999px; background: var(--white); }
+.tab { border: 0; background: transparent; border-radius: 999px; padding: 8px 20px; font-weight: 700; font-size: 15px; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.tab[aria-selected="true"] { background: var(--ink); color: var(--white); }
+.tab .c { font-variant-numeric: tabular-nums; opacity: .75; }
+.tab .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blush-deep); }
+.tab[aria-selected="true"] .dot { background: var(--blush); }
+.search input { min-height: 44px; width: min(340px, 100vw - 40px); padding: 8px 18px; border: 1px solid var(--line-2); border-radius: 999px; background: var(--white); }
 .search input:focus { border-color: var(--ink); outline: none; box-shadow: 0 0 0 3px var(--blush-soft); }
-.stage-chips { align-items: center; }
-.stage-chips .hint { margin-right: 2px; }
 .reply-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.preview { margin-top: 6px; color: var(--ink-2); font-size: 15px; overflow-wrap: anywhere; }
+.panel { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); display: grid; gap: 14px; }
+.panel .kv { margin: 0; }
+.stage-field { max-width: 260px; }
+.inbox-item .link { font: inherit; cursor: pointer; }
 @media (max-width: 760px) {
   .inbox-bar, .search, .search input { width: 100%; }
+  .tabs { width: 100%; } .tab { flex: 1; justify-content: center; }
   .list > li.count-row { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
   .list > li.count-row .ctrl { grid-column: auto; }
   .theme-btn { width: 40px; height: 40px; }

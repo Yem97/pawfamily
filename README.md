@@ -12,7 +12,7 @@ Website and owner dashboard for **Pawfamily**, a home breeder of kittens. Kitten
 
 **On phones**: kittens appear right after a short headline, as swipeable cards · bottom tab bar (Home, Pets, Enquire, Contact) · 2 kittens per row with a sticky filter bar · swipeable photo gallery and a sticky "Kitten fee · reservation £X · Enquire" bar on each kitten · 3-step enquiry form · dismissible announcement · small thumbnails for fast loading on mobile data. The dashboard gets bottom navigation and a floating "+ Add kitten" button. Desktop layout is unchanged.
 
-**Owner dashboard**: Secure sign-in · overview · add and edit kittens with up to 8 photos (resized automatically), mum and dad, kitten fee and reservation fee · one-click status (available, reserved, gone home, hidden) · enquiries with the family's answers (reserve or adopt, male or female, experience, children, delivery area), read / unread kept separately from the stage (unread highlighted, Unread · Read · All, mark all as read, nothing disappears once read), search by name, email, phone or kitten, one-tap "Reply by email" / Call / WhatsApp, stages Not started → Chatting → Reserved → Paid in full → Delivered / Declined, agreed fee, deposit, balance, payment and delivery dates, documents checklist and private notes · parents · litters · contact messages · happy tails · site settings (business name, licence number, fees, go-home age, payment and delivery info, announcement bar) · full JSON backup.
+**Owner dashboard**: Secure sign-in · overview · add and edit kittens with up to 8 photos (resized automatically), mum and dad, kitten fee and reservation fee · one-click status (available, reserved, gone home, hidden) · enquiries with the family's answers (reserve or adopt, male or female, experience, children, delivery area), a simple inbox (two tabs, New and All; one search box; on each item just Reply and Open; opening or replying marks it read; nothing disappears except with Delete), stages Not started → Chatting → Reserved → Paid in full → Delivered / Declined, agreed fee, deposit, balance, payment and delivery dates, documents checklist and private notes · parents · litters · contact messages · happy tails · site settings (business name, licence number, fees, go-home age, payment and delivery info, announcement bar) · full JSON backup.
 
 **Email alerts** (Settings → Email alerts): instant email for new enquiries, messages and happy tails, to one or more addresses, with a test button, plain-language error reasons, an "Open in your dashboard" button and Reply going straight to the family; optional "We've received it" confirmation to families once the domain is verified in Resend.
 
@@ -57,7 +57,7 @@ See **[docs/SETUP.md](docs/SETUP.md)**. In short: run `npm run hash-password -- 
 npm install
 npm run dev          # http://localhost:8888
 npm test             # 30 API, security and feature tests
-npm run test:e2e     # 35 browser checks incl. 4 phone sizes (requires Playwright)
+npm run test:e2e     # 36 browser checks incl. 4 phone sizes (requires Playwright)
 ```
 
 ## Security summary
